@@ -58,6 +58,7 @@ add_library(torpedo_faults_core STATIC
   src/mods/torpedo_faults/launch_faults/surface_runner.cpp
   src/mods/torpedo_faults/launch_faults/too_deep.cpp
   src/mods/torpedo_faults/launch_faults/turns.cpp
+  src/mods/torpedo_faults/loaded_torpedo.cpp
   src/mods/torpedo_faults/rates.cpp
   src/mods/torpedo_faults/report.cpp
   src/mods/torpedo_faults/rules.cpp

@@ -178,6 +178,9 @@ struct TorpedoState {
   bool touched = false;  // it hit something since the last step and is still there
 };
 
+// "run 262.6 m, depth 4.0 m, 30.0 kn", for the trace.
+std::string where(const TorpedoState& s);
+
 enum class Field {
   // All the pistol's dud chances: certain below this impact angle, none from
   // there on. 0 = never a dud; kEveryAngle = always one, a square hit included.

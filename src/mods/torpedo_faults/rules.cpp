@@ -90,11 +90,11 @@ std::uint64_t mix(std::uint64_t x) {
   return x ^ (x >> 31);
 }
 
+}  // namespace
+
 std::string where(const TorpedoState& s) {
   return text("run %.1f m, depth %.1f m, %.1f kn", s.run_m, s.depth_m, s.speed_kn);
 }
-
-}  // namespace
 
 const char* type_name(TorpedoType t) {
   switch (t) {

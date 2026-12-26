@@ -13,6 +13,7 @@
 
 #include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
+#include "mods/torpedo_faults/loaded_torpedo.hpp"
 #include "mods/torpedo_faults/rates.hpp"
 #include "mods/torpedo_faults/report.hpp"
 #include "mods/torpedo_faults/rules.hpp"
@@ -1731,6 +1732,59 @@ TEST_CASE("the shots of a salvo share its number, and each has its own") {
   CHECK(table.find(&t[2])->salvo == 2);
   CHECK(table.find(&t[3])->salvo == 3);
   for (int i = 0; i < 4; ++i) CHECK(table.find(&t[i])->number == i + 1);
+}
+
+// -- loaded games ------------------------------------------------------------
+
+TEST_CASE("a torpedo nobody ordered came from a save if it is the player's or was never launched") {
+  using tf::Owner;
+  constexpr int kSingle = 0;
+  CHECK(tf::is_loaded(kSingle, Owner::Player, 263));
+  CHECK(tf::is_loaded(kSingle, Owner::Player, 0));
+  CHECK(tf::is_loaded(kSingle, Owner::None, 0));  // saved between order and launch
+  CHECK_FALSE(tf::is_loaded(kSingle, Owner::None, 0.5f));
+}
+
+TEST_CASE("another boat's torpedo is left alone, and so is every one outside single player") {
+  using tf::Owner;
+  for (const float run_m : {0.0f, 263.0f}) CHECK_FALSE(tf::is_loaded(0, Owner::Other, run_m));
+  for (const int mode : {1, 2, 3, -1}) {
+    CHECK_FALSE(tf::is_loaded(mode, Owner::Player, 263));
+    CHECK_FALSE(tf::is_loaded(mode, Owner::None, 0));
+  }
+}
+
+TEST_CASE("a loaded torpedo loses the game's own failures and nothing else, with a note") {
+  tf::TorpedoState now = at(262.6f, 30, 4);
+  const tf::StepResult r = tf::meet_loaded(TorpedoType::T2, now);
+  REQUIRE(r.writes.size() == 2);
+  CHECK(r.writes[0].field == tf::Field::FailsBelowDeg);
+  CHECK(r.writes[0].value == 0);
+  CHECK(r.writes[1].field == tf::Field::StockWaveSensitivity);
+  CHECK(r.writes[1].value == 0);
+  REQUIRE(r.rows.size() == 1);
+  CHECK(tf::table_line(r.rows[0]) ==
+        "0\t0.00\tnote\tloaded_torpedo\t\t\t\tT II from a save, run 262.6 m, depth 4.0 m, 30.0 kn: "
+        "the game's own failures are off, no new roll\n");
+  CHECK(tf::report_note(r.rows[0]) ==
+        "--- loaded_torpedo: T II from a save, run 262.6 m, depth 4.0 m, 30.0 kn: the game's own "
+        "failures are off, no new roll\n\n");
+}
+
+TEST_CASE("a loaded torpedo is new once, takes no shot number, and is forgotten when it is gone") {
+  const int torpedoes[2] = {};
+  tf::ShotTable table;
+  CHECK(table.new_loaded(&torpedoes[0]));
+  CHECK_FALSE(table.new_loaded(&torpedoes[0]));
+  CHECK(table.new_loaded(&torpedoes[1]));
+  CHECK(table.find(&torpedoes[0]) == nullptr);
+  table.drop(&torpedoes[0]);
+  CHECK(table.new_loaded(&torpedoes[0]));  // another torpedo at the same address
+  CHECK_FALSE(table.new_loaded(&torpedoes[1]));
+  // One that is ordered is a shot like any other, whatever was at its address.
+  CHECK(table.start(&torpedoes[1], true).number == 1);
+  table.drop(&torpedoes[1]);
+  CHECK(table.new_loaded(&torpedoes[1]));
 }
 
 // -- the text file -----------------------------------------------------------

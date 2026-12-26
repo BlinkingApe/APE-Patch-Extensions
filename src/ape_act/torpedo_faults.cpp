@@ -27,6 +27,7 @@
 #include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults_settings.hpp"
 #include "mods/torpedo_faults/hsie_fix.hpp"
+#include "mods/torpedo_faults/loaded_torpedo.hpp"
 #include "mods/torpedo_faults/report.hpp"
 #include "mods/torpedo_faults/rules.hpp"
 #include "mods/torpedo_faults/shot_table.hpp"
@@ -85,6 +86,7 @@ constexpr Address kShipLength = 0x188;
 constexpr Address kSceneObject = 0x2C;
 constexpr Address kWorld = 0x48;
 constexpr Address kRealism = 0x4C;
+constexpr Address kOwner = 0x84;  // a boat; not set yet at the order
 constexpr Address kType = 0xA8;
 constexpr Address kSetDepth = 0xBC;
 constexpr Address kDiveLimit = 0xC0;
@@ -135,6 +137,7 @@ constexpr FieldUse kFieldUses[] = {
     {"the torpedo's realism settings",
      "33 C0 89 46 48 E8 ?? ?? ?? ?? 8D 7E 58 53 8B CF 89 46 4C"},
     {"the 'Dud torpedoes' option", "E8 ?? ?? ?? ?? 3B C3 74 39 39 58 28 8B C6 75 34"},
+    {"the torpedo's owner", "3B 8D 84 00 00 00 75 17 D9 85 04 01 00 00"},
     {"the torpedo's set depth", "00 00 00 00 D9 47 60 D9 E0 D8 A5 BC 00 00 00"},
     {"the torpedo's dive limit",
      "D8 8D C0 00 00 00 D8 A5 0C 01 00 00 D9 05 ?? ?? ?? ?? D9 C1 DA E9 DF E0 F6 C4 44 7B 45"},
@@ -408,26 +411,53 @@ void apply(void* torpedo, const Write& w) {
   }
 }
 
+TorpedoState state_of(void* torpedo) {
+  void* const scene = field<void*>(torpedo, kSceneObject);
+  void* const pistol = field<void*>(torpedo, kPistol);
+  TorpedoState now;
+  now.run_m = field<float>(torpedo, kRun) * kMetresPerUnit;
+  now.speed_kn = field<float>(torpedo, kSpeed) / kUnitsPerKnot;
+  now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
+  now.set_depth_m = field<float>(torpedo, kSetDepth) * kMetresPerUnit;
+  now.range_m = field<float>(torpedo, kRange) * kMetresPerUnit;
+  now.yaw_deg = field<float>(torpedo, kYaw) * kDegreesPerRadian;
+  now.course_deg = field<float>(torpedo, kCourse) * kDegreesPerRadian;
+  now.magnetic = pistol && field<std::uint8_t>(pistol, kMagnetic);
+  now.armed = pistol && field<float>(torpedo, kRun) > field<float>(pistol, kArmingDistance);
+  return now;
+}
+
+// Other when it can't be read: then the torpedo is left alone.
+Owner owner_of(void* torpedo) {
+  const Address owner = field<Address>(torpedo, kOwner);
+  if (!owner) return Owner::None;
+  Address object = 0, player_object = 0;
+  if (!read(owner + kBoatObject, object) ||
+      !read(field<Address>(torpedo, kWorld) + kPlayerObject, player_object))
+    return Owner::Other;
+  return object == player_object ? Owner::Player : Owner::Other;
+}
+
+// A torpedo without an entry: from a save, or another boat's.
+void on_step_without_order(void* torpedo) {
+  if (!is_loaded(game_mode(), owner_of(torpedo), field<float>(torpedo, kRun) * kMetresPerUnit) ||
+      !g_state->shots.new_loaded(torpedo))
+    return;
+  const StepResult r = meet_loaded(field<TorpedoType>(torpedo, kType), state_of(torpedo));
+  for (const Write& w : r.writes) apply(torpedo, w);
+  if (!tracing()) return;
+  write_rows(r.rows);
+  for (const TraceRow& row : r.rows) write(g_state->report, report_note(row));
+}
+
 void on_step(void* torpedo, float dt) {
-  // Other boats' torpedoes come through here too, and have no entry.
-  Shot* const shot = g_state->shots.find(torpedo);
-  if (!shot) return;
   try {
-    void* const scene = field<void*>(torpedo, kSceneObject);
-    TorpedoState now;
-    now.run_m = field<float>(torpedo, kRun) * kMetresPerUnit;
-    now.speed_kn = field<float>(torpedo, kSpeed) / kUnitsPerKnot;
-    void* const pistol = field<void*>(torpedo, kPistol);
-    now.set_depth_m = field<float>(torpedo, kSetDepth) * kMetresPerUnit;
-    now.range_m = field<float>(torpedo, kRange) * kMetresPerUnit;
-    now.yaw_deg = field<float>(torpedo, kYaw) * kDegreesPerRadian;
-    now.course_deg = field<float>(torpedo, kCourse) * kDegreesPerRadian;
-    now.magnetic = pistol && field<std::uint8_t>(pistol, kMagnetic);
-    now.armed = pistol && field<float>(torpedo, kRun) > field<float>(pistol, kArmingDistance);
+    Shot* const shot = g_state->shots.find(torpedo);
+    if (!shot) return on_step_without_order(torpedo);
+    TorpedoState now = state_of(torpedo);
     // Outside the steering, the game changes a running torpedo's course only when it
     // hits something without exploding: it turns along the surface.
     now.touched = shot->course && *shot->course != field<float>(torpedo, kCourse);
-    now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
     trace_events(*shot, r.rows);
@@ -463,9 +493,8 @@ float nearest_ship_m(void* torpedo) {
 
 void on_destroyed(void* torpedo) {
   Shot* const shot = g_state->shots.find(torpedo);
-  if (!shot) return;
   try {
-    if (tracing()) {
+    if (shot && tracing()) {
       Ending ending;
       ending.by_itself = field<void*>(torpedo, kBlastEffect) == nullptr;
       ending.nearest_ship_m = nearest_ship_m(torpedo);
