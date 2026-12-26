@@ -55,7 +55,10 @@ namespace ApePatcher.Ui
 
         // torpedo faults (.scratch/torpedo-faults/PRD.md)
         CheckBox torpedoOn;
-        Label torpedoTitle, torpedoDudNote, torpedoState;
+        Label torpedoTitle, torpedoDudNote, torpedoState, torpedoNote;
+        Control torpedoFields;
+        CheckBox[] torpedoGroups;   // one per TorpedoFaults.Groups
+        NumericUpDown torpedoRate;
 
         // starboard motor zone fix (depth-pressure-stress ticket 33)
         CheckBox zoneOn;
@@ -360,10 +363,44 @@ namespace ApePatcher.Ui
             column.Controls.Add(torpedoDudNote);
 
             torpedoState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
-            torpedoState.Margin = new Padding(22, 2, 0, 12);
+            torpedoState.Margin = new Padding(22, 2, 0, 4);
             column.Controls.Add(torpedoState);
             foreach (Control c in new Control[] { torpedoOn, torpedoTitle, torpedoState })
                 tips.SetToolTip(c, TorpedoFaults.LaunchNote);
+
+            FlowLayoutPanel torpedoStack = new FlowLayoutPanel();
+            torpedoStack.FlowDirection = FlowDirection.TopDown;
+            torpedoStack.WrapContents = false;
+            torpedoStack.AutoSize = true;
+            torpedoStack.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            torpedoStack.Margin = new Padding(0, 0, 0, 0);
+            torpedoFields = torpedoStack;
+            column.Controls.Add(torpedoStack);
+
+            torpedoGroups = new CheckBox[TorpedoFaults.Groups.Length];
+            for (int i = 0; i < torpedoGroups.Length; i++)
+            {
+                TorpedoGroup group = TorpedoFaults.Groups[i];
+                CheckBox box = new CheckBox();
+                box.AutoSize = true;
+                box.Text = group.Name;
+                box.CheckedChanged += delegate { if (!binding) { group.Set(desired, box.Checked); Sync(); } };
+                tips.SetToolTip(box, group.Tip);
+                torpedoStack.Controls.Add(Fields(new Control[] { box }));
+                torpedoGroups[i] = box;
+            }
+
+            torpedoRate = Widgets.Num((decimal)desired.TorpedoRate, (decimal)PatchState.TorpedoRateMin,
+                (decimal)PatchState.TorpedoRateMax, 1, 0.1m, 72);
+            torpedoRate.ValueChanged += delegate { if (!binding) { desired.TorpedoRate = (double)torpedoRate.Value; Sync(); } };
+            Label torpedoRateLabel = Widgets.Label("Fault rate ×", Look.Base, Look.Dim);
+            tips.SetToolTip(torpedoRate, TorpedoFaults.RateTip);
+            tips.SetToolTip(torpedoRateLabel, TorpedoFaults.RateTip);
+            torpedoStack.Controls.Add(Fields(new Control[] { torpedoRateLabel, torpedoRate }));
+
+            torpedoNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
+            torpedoNote.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(torpedoNote);
 
             // ---- starboard motor zone fix
             zoneOn = new CheckBox();
@@ -529,6 +566,8 @@ namespace ApePatcher.Ui
                 dieselOn, rate, bandLo, bandHi, crushOn, crushTime, depthOn });
             foreach (DepthField f in depthInputs) order.Add(f.Box);
             order.Add(torpedoOn);
+            order.AddRange(torpedoGroups);
+            order.Add(torpedoRate);
             order.Add(zoneOn);
             order.Add(apply);
             for (int i = 0; i < order.Count; i++)
@@ -780,6 +819,23 @@ namespace ApePatcher.Ui
                     ? "Replaces the game's and h.sie's torpedo failures. " + TorpedoFaults.LaunchNote
                 : "Not applied — the game's and h.sie's own torpedo failures are untouched.";
             Widgets.SetWrappedText(torpedoState, state, torpedoState.Width);
+
+            bool fieldsLive = available && desired.TorpedoFaultsApplied;
+            for (int i = 0; i < torpedoGroups.Length; i++)
+            {
+                torpedoGroups[i].Enabled = fieldsLive;
+                torpedoGroups[i].Checked = TorpedoFaults.Groups[i].On(desired);
+            }
+            torpedoRate.Enabled = fieldsLive;
+            torpedoRate.Value = Clamp((decimal)desired.TorpedoRate, torpedoRate);
+            torpedoFields.Visible = supported;
+
+            string problem = fieldsLive && !desired.TorpedoRateValid
+                ? "The fault rate is out of range: " + Fmt.F1(PatchState.TorpedoRateMin) + " to "
+                    + Fmt.F1(PatchState.TorpedoRateMax) + "."
+                : "";
+            Widgets.SetWrappedText(torpedoNote, problem, torpedoNote.Width);
+            torpedoNote.Visible = problem.Length > 0;
         }
 
         static decimal Clamp(decimal v, NumericUpDown n)
@@ -871,7 +927,8 @@ namespace ApePatcher.Ui
             bool valid = (!desired.HullApplied || desired.HullValid)
                       && (!desired.DieselApplied || desired.DieselValid)
                       && (!desired.CrushApplied || desired.CrushTimeValid)
-                      && (!desired.DepthApplied || desired.DepthStressValid);
+                      && (!desired.DepthApplied || desired.DepthStressValid)
+                      && (!desired.TorpedoFaultsApplied || desired.TorpedoRateValid);
             bool anything = !session.Plan(desired).Empty;
 
             apply.Enabled = session.Install.Supported && valid && anything;

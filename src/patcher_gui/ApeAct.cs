@@ -87,6 +87,16 @@ namespace ApePatcher
         }
     }
 
+    /// <summary>One of torpedo faults' groups, as the player sees it.</summary>
+    public class TorpedoGroup
+    {
+        public string Name;
+        public string Kinds;   // the faults in it, for "What will change"
+        public string Tip;
+        public Func<PatchState, bool> On;
+        public Action<PatchState, bool> Set;
+    }
+
     /// <summary>Torpedo faults' settings in ape.act
     /// (.scratch/torpedo-faults/PRD.md).</summary>
     public static class TorpedoFaults
@@ -101,6 +111,57 @@ namespace ApePatcher
         public const string LaunchNote =
             "Torpedo faults take effect at the next game launch, not in a game that is "
             + "already running.";
+
+        const string ReturnsTip =
+            "These are the faults that can bring a torpedo back to your own boat. Switch off "
+            + "both Course and Pattern to avoid that." + "\n";
+
+        public const string RateTip =
+            "How common faults are. Every chance is multiplied by this, up to 100%. 1.0 is the "
+            + "historical rate." + "\n"
+            + "Some errors are in every torpedo, such as running a little deeper than set. Below "
+            + "1.0 they get smaller too; above 1.0 they stay as they are." + "\n"
+            + "The periods when the magnetic pistol is banned don't change." + "\n" + LaunchNote;
+
+        /// <summary>The five fault groups, in the window's order.</summary>
+        public static readonly TorpedoGroup[] Groups =
+        {
+            Group("Course", "circular runs, turning back, veering off, homing failures",
+                "Torpedoes that circle, turn back or veer off, and homing torpedoes that steer "
+                + "wrongly." + "\n" + ReturnsTip,
+                delegate(PatchState s) { return s.TorpedoCourse; },
+                delegate(PatchState s, bool on) { s.TorpedoCourse = on; }),
+            Group("Depth", "depth errors, deep and surface runners, erratic runs",
+                "Torpedoes that run deeper than set, run on the surface, or don't hold their depth "
+                + "or course." + "\n",
+                delegate(PatchState s) { return s.TorpedoDepth; },
+                delegate(PatchState s, bool on) { s.TorpedoDepth = on; }),
+            Group("Pistol", "Duds, early and late explosions, magnetic ban",
+                "Torpedoes that hit without exploding, or explode too early or too late. Also the "
+                + "periods when the magnetic pistol was banned and works on contact only." + "\n",
+                delegate(PatchState s) { return s.TorpedoPistol; },
+                delegate(PatchState s, bool on) { s.TorpedoPistol = on; }),
+            Group("Pattern", "FAT and LUT",
+                "FAT and LUT torpedoes that go wrong in their pattern." + "\n" + ReturnsTip,
+                delegate(PatchState s) { return s.TorpedoPattern; },
+                delegate(PatchState s, bool on) { s.TorpedoPattern = on; }),
+            Group("Propulsion and launch", "dead torpedoes, tube failures",
+                "Torpedoes that don't leave the tube, or whose motor fails." + "\n",
+                delegate(PatchState s) { return s.TorpedoPropulsion; },
+                delegate(PatchState s, bool on) { s.TorpedoPropulsion = on; }),
+        };
+
+        static TorpedoGroup Group(string name, string kinds, string tip,
+            Func<PatchState, bool> on, Action<PatchState, bool> set)
+        {
+            TorpedoGroup g = new TorpedoGroup();
+            g.Name = name;
+            g.Kinds = kinds;
+            g.Tip = tip + LaunchNote;
+            g.On = on;
+            g.Set = set;
+            return g;
+        }
 
         /// <summary>Writes the desired settings into the struct in `image`. Throws
         /// if the marker doesn't check out.</summary>

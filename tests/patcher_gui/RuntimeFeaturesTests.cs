@@ -166,6 +166,48 @@ namespace ApePatcher.Tests
             HoldsTorpedoSettings(fx.Session().Current, "and taken out again");
         }
 
+        public static void Test_EachTorpedoGroupIsWrittenAndReadBackAsItself()
+        {
+            for (int off = 0; off < 5; off++)
+            {
+                Fixtures.Install fx = Fixtures.Stock(true);
+                PatchSession session = fx.Session();
+                PatchState want = Want(session, false, true);
+                TorpedoFaults.Groups[off].Set(want, false);
+                Check.True(session.Apply(want).Ok, "applied");
+
+                byte[] image = File.ReadAllBytes(ApeActOf(fx));
+                ApeActStruct s = fx.Manifest.TorpedoFaultsStruct;
+                string[] fields = { "course", "depth", "pistol", "pattern", "propulsion" };
+                PatchState got = fx.Session().Current;
+                bool[] read = { got.TorpedoCourse, got.TorpedoDepth, got.TorpedoPistol,
+                                got.TorpedoPattern, got.TorpedoPropulsion };
+                for (int i = 0; i < 5; i++)
+                {
+                    Check.Equal(i == off ? 0u : 1u, BitConverter.ToUInt32(image, s.Offset + s.FieldAt(fields[i])),
+                        fields[i] + " in ape.act with " + fields[off] + " off");
+                    Check.Equal(i != off, read[i], fields[i] + " read back with " + fields[off] + " off");
+                    Check.Equal(i != off, TorpedoFaults.Groups[i].On(got), "and as the window shows it");
+                }
+            }
+        }
+
+        public static void Test_EveryStepOfTheTorpedoRateReadsBackExactly()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            for (int tenths = 1; tenths <= 30; tenths++)
+            {
+                PatchSession session = fx.Session();
+                PatchState want = Want(session, false, true);
+                want.TorpedoRate = tenths / 10.0;
+                WriteReport report = session.Apply(want);
+                Check.True(report.Ok, report.Message);
+                PatchSession after = fx.Session();
+                Check.Equal(tenths / 10.0, after.Current.TorpedoRate, "the rate");
+                Check.True(after.Plan(after.Current.Clone()).Empty, "and nothing is left to apply");
+            }
+        }
+
         public static void Test_OnlyTheTorpedoFieldsAndTheFlagsDifferFromTheTemplate()
         {
             Fixtures.Install fx = Fixtures.Stock(true);

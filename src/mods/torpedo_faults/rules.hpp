@@ -71,6 +71,15 @@ struct LaunchChance {
   double pct;
 };
 
+// At most one Launch Fault happens, so together their chances can't pass 100%:
+// beyond that they all shrink in proportion.
+void shrink_to_100(std::vector<LaunchChance>& chances);
+
+// The size of a Standing Error after the player's settings. Every torpedo has it,
+// so the rate can't make it more common: below 1 it shrinks the size, above 1 it
+// changes nothing. 0 with its group off.
+float standing_error(float size, const Settings& settings, std::uint32_t Settings::*group);
+
 // Fails on hitting below this angle: every hit fails.
 constexpr float kEveryAngle = 90;
 

@@ -127,6 +127,90 @@ TEST_CASE("the player's rate and the propulsion group apply to a dead torpedo") 
   CHECK(dead_pct(s, shot_of(TorpedoType::T2)) == 0);
 }
 
+TEST_CASE("launch chances that add up to more than 100% shrink in proportion") {
+  std::vector<tf::LaunchChance> chances = {{LaunchFault::DeadTorpedo, 90},
+                                           {LaunchFault::DeadTorpedo, 45},
+                                           {LaunchFault::DeadTorpedo, 0},
+                                           {LaunchFault::DeadTorpedo, 15}};
+  tf::shrink_to_100(chances);
+  CHECK(chances[0].pct == doctest::Approx(60));
+  CHECK(chances[1].pct == doctest::Approx(30));
+  CHECK(chances[2].pct == 0);
+  CHECK(chances[3].pct == doctest::Approx(10));
+}
+
+TEST_CASE("launch chances of 100% or less together stay as they are") {
+  std::vector<tf::LaunchChance> chances = {{LaunchFault::DeadTorpedo, 70},
+                                           {LaunchFault::DeadTorpedo, 30}};
+  tf::shrink_to_100(chances);
+  CHECK(chances[0].pct == 70);
+  CHECK(chances[1].pct == 30);
+}
+
+TEST_CASE("a standing error shrinks with a rate below 1 and never grows; its group off, there is none") {
+  tf::Settings s = tf::kDefaultSettings;
+  const auto depth_error = [&s](float m) {
+    return tf::standing_error(m, s, &tf::Settings::depth);
+  };
+  CHECK(depth_error(2.0f) == 2.0f);
+  s.multiplier = 0.1f;
+  CHECK(depth_error(2.0f) == doctest::Approx(0.2));
+  CHECK(depth_error(-1.5f) == doctest::Approx(-0.15));
+  s.multiplier = 3.0f;
+  CHECK(depth_error(2.0f) == 2.0f);
+  s.pattern = 0;
+  CHECK(depth_error(2.0f) == 2.0f);
+  s.depth = 0;
+  CHECK(depth_error(2.0f) == 0.0f);
+}
+
+TEST_CASE("each group switches off its own faults and no others") {
+  const tf::ShotInputs in = shot_of(TorpedoType::T2);
+  const auto dead = [&in](const tf::Settings& s) { return order(s, 1, 1, in).chances[0].pct; };
+  const auto dud = [&in](const tf::Settings& s) { return order(s, 1, 1, in).dud_chances[1].pct; };
+  tf::Settings s = tf::kDefaultSettings;
+  s.course = s.depth = s.pattern = 0;
+  CHECK(dead(s) == doctest::Approx(3));
+  CHECK(dud(s) == doctest::Approx(50));
+  s.propulsion = 0;
+  CHECK(dead(s) == 0);
+  CHECK(dud(s) == doctest::Approx(50));
+  s = tf::kDefaultSettings;
+  s.pistol = 0;
+  CHECK(dead(s) == doctest::Approx(3));
+  CHECK(dud(s) == 0);
+}
+
+TEST_CASE("the lowest rate gives a tenth of each chance") {
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 0.1f;
+  const tf::Plan plan = order(s, 1, 1, shot_of(TorpedoType::T2));
+  CHECK(plan.chances[0].pct == doctest::Approx(0.3));
+  CHECK(plan.dud_chances[0].pct == doctest::Approx(10));
+  CHECK(plan.dud_chances[1].pct == doctest::Approx(5));
+  CHECK(plan.dud_chances[2].pct == doctest::Approx(0.05));
+}
+
+TEST_CASE("every group off: no torpedo fails, and the game's own failures stay off") {
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 3.0f;
+  s.course = s.depth = s.pistol = s.pattern = s.propulsion = 0;
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T2, TorpedoType::T5,
+                                 TorpedoType::T7, TorpedoType::Lut2})
+    for (int shot = 1; shot <= 2000; ++shot) {
+      tf::ShotInputs in = shot_of(type);
+      in.date = {1940, 4, 1};
+      const tf::Plan plan = order(s, 5, shot, in);
+      REQUIRE(plan.launch == LaunchFault::None);
+      REQUIRE(plan.fails_below_deg == 0);
+      tf::RunState run;
+      const tf::StepResult first = tf::step(shot, plan, run, at(0, 30, 4), 0.05f);
+      REQUIRE(written(first, tf::Field::FailsBelowDeg) == 0);
+      REQUIRE(written(first, tf::Field::StockWaveSensitivity) == 0);
+      REQUIRE(first.writes.size() == 2);
+    }
+}
+
 TEST_CASE("'Dud torpedoes' off: no fault, not even a forced one") {
   tf::Settings s = tf::kDefaultSettings;
   s.multiplier = 100.0f;
