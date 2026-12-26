@@ -133,7 +133,8 @@ std::string report_block(const Shot& shot, const Settings& settings) {
       rolls.line(r.name + ": " +
                  (r.chance_pct == "off" ? "off, " : (r.rolled == "forced" ? "" : "rolled ") +
                                                         r.rolled + " -> ") +
-                 r.detail);
+                 r.detail +
+                 (r.chance_pct.empty() || r.chance_pct == "off" ? "" : " (" + r.chance_pct + "%)"));
 
   for (const TraceRow& r : shot.events)
     if (is(r, "result"))

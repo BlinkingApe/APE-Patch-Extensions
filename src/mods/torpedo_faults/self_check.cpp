@@ -116,6 +116,12 @@ void check_step(RunState& run, const TorpedoState& now) {
   if (wrong.empty() && now.run_m > c.expected.range_m + kRangeTolerance)
     wrong = text("still running after %.0f m, its planned range is %.0f m", now.run_m,
                  c.expected.range_m);
+  if (wrong.empty() && c.expected.explodes_at_m &&
+      now.run_m > *c.expected.explodes_at_m + kRangeTolerance)
+    wrong = text("still running after %.0f m, but was to explode at %.0f m", now.run_m,
+                 *c.expected.explodes_at_m);
+  if (wrong.empty() && c.expected.impact_only && now.magnetic)
+    wrong = text("its magnetic pistol is on after %.0f m, but was switched off", now.run_m);
   if (c.mismatch.empty()) c.mismatch = wrong;
 }
 
@@ -128,10 +134,11 @@ std::string mismatch_at_end(const Plan& plan, const RunState& run, const Ending&
   const SelfCheck& c = run.check;
   if (!run.launched || !c.mismatch.empty()) return c.mismatch;
   if (exploded(run, ending)) {
+    if (c.expected.explodes) return "";
     if (run.dud) return "a dud exploded after all";
     if (plan.fails_below_deg >= kEveryAngle && !run.last.magnetic)
       return "exploded, but a dud at every angle was planned";
-    if (!c.expected.explodes && ending.nearest_ship_m > kNearShip)
+    if (ending.nearest_ship_m > kNearShip)
       return "exploded early with no ship near, which wasn't planned";
     return "";
   }

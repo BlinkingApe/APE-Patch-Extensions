@@ -47,6 +47,10 @@ constexpr Address kFireFunction = 0x510A90;
 constexpr Address kSingleFireCall = 0x511F1C;
 constexpr Address kSalvoFireCall = 0x512297;
 constexpr Address kCallLength = 5;  // E8 and a 32-bit distance
+constexpr Address kLockedTarget = 0x5547EC;  // the ship the player has locked, or null
+// The game's own code that reads it before a shot: mov ecx, [kLockedTarget].
+constexpr Address kLockedTargetCode = 0x511C32;
+constexpr std::uint8_t kLockedTargetCodeBytes[] = {0x8B, 0x0D, 0xEC, 0x47, 0x55, 0x00};
 // h.sie's torpedo failure fix: its code tests this byte and does nothing at 0.
 constexpr Address kHsieSwitch = 0x63CF12;
 constexpr Address kHsieCode = 0x63404A;
@@ -91,6 +95,7 @@ constexpr Address kDiveLimit = 0xC0;
 constexpr Address kBlastEffect = 0xD8;  // cleared when it explodes, sinks or runs aground
 constexpr Address kPistol = 0xE8;
 constexpr Address kCourse = 0xF4;
+constexpr Address kTimeToTarget = 0xF8;  // seconds, counting down; the dials' own without a target
 constexpr Address kSpeed = 0xFC;
 constexpr Address kRange = 0x100;
 constexpr Address kRun = 0x104;
@@ -119,6 +124,7 @@ constexpr Address kArmingDistance = 0x00;
 // The pair before these, at 0x04, is for a contact without closing speed.
 constexpr Address kDudPairs = 0x0C;
 constexpr Address kMagnetic = 0x24;  // one byte
+constexpr Address kMagneticPeak = 0x28;  // the strongest reading so far
 constexpr Address kWaveSensitivity = 0x2C;
 
 // The game's own instructions that use the fields above, in sh3sim.act. Each must be
@@ -139,6 +145,8 @@ constexpr FieldUse kFieldUses[] = {
     {"the torpedo's dive limit",
      "D8 8D C0 00 00 00 D8 A5 0C 01 00 00 D9 05 ?? ?? ?? ?? D9 C1 DA E9 DF E0 F6 C4 44 7B 45"},
     {"the torpedo's course and yaw", "75 64 D9 85 F4 00 00 00 D8 A5 08 01 00 00"},
+    {"the torpedo's time to the target",
+     "D9 85 F8 00 00 00 D8 A4 24 AC 00 00 00 D9 95 F8 00 00 00"},
     {"the torpedo's turn rate", "D8 8D 10 01 00 00 D9 5C 24 10"},
     {"the torpedo's run, range and speed",
      "D9 85 04 01 00 00 D8 9D 00 01 00 00 DF E0 F6 C4 41 75 1C D9 05 ?? ?? ?? ?? D9 85 FC 00 00 00"},
@@ -147,6 +155,7 @@ constexpr FieldUse kFieldUses[] = {
     {"the torpedo's pistol and its arming distance",
      "8B 8D E8 00 00 00 85 C9 0F 84 ?? ?? ?? ?? D9 85 04 01 00 00 D8 19"},
     {"the pistol's magnetic setting", "8A 46 24 84 C0 89 74 24 10 0F 84"},
+    {"the pistol's strongest magnetic reading", "D8 59 28 DF E0 F6 C4 05 7B 42 D9 41 28"},
     {"the pistol's wave sensitivity", "D9 82 B8 0D 00 00 D8 4E 2C"},
     {"the pistol's dud angles",
      "83 C1 04 8D 9B 00 00 00 00 D8 11 DF E0 F6 C4 41 7B 0D 46 83 C1 08 83 FE 04"},
@@ -288,6 +297,8 @@ bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
   in.speed_kn = call.speed_kn;
   std::uint8_t magnetic = 0;
   in.magnetic = read(torpedo + kPistol, pistol) && read(pistol + kMagnetic, magnetic) && magnetic;
+  Address target = 0;
+  in.target_locked = read(kLockedTarget, target) && target != 0;
   in.date = {year, month, day};
   in.wind_ms = wind;
   in.latitude_deg = (origin_z + boat_z) * kMetresPerUnit / kMetresPerDegree;
@@ -388,6 +399,9 @@ void apply(void* torpedo, const Write& w) {
     case Field::StockWaveSensitivity:
       if (pistol) field<float>(pistol, kWaveSensitivity) = w.value;
       break;
+    case Field::Magnetic:
+      if (pistol) field<std::uint8_t>(pistol, kMagnetic) = w.value != 0;
+      break;
     case Field::RangeM:
       field<float>(torpedo, kRange) = w.value / kMetresPerUnit;
       break;
@@ -401,6 +415,15 @@ void apply(void* torpedo, const Write& w) {
       // In radians per second, from the speed in units per second.
       field<float>(torpedo, kTurnRate) =
           field<float>(torpedo, kSpeed) / (w.value / kMetresPerUnit);
+      break;
+    case Field::ExplodeNow:
+      // Armed, and with a peak above every reading: the magnetic pistol fires when the
+      // reading has fallen below its peak. The game does the rest later in this step.
+      if (pistol) {
+        field<float>(pistol, kArmingDistance) = 0;
+        field<std::uint8_t>(pistol, kMagnetic) = 1;
+        field<float>(pistol, kMagneticPeak) = 2;
+      }
       break;
     case Field::DiveLimitDeg:
       field<float>(torpedo, kDiveLimit) = w.value / kDegreesPerRadian;
@@ -422,6 +445,8 @@ void on_step(void* torpedo, float dt) {
     now.range_m = field<float>(torpedo, kRange) * kMetresPerUnit;
     now.yaw_deg = field<float>(torpedo, kYaw) * kDegreesPerRadian;
     now.course_deg = field<float>(torpedo, kCourse) * kDegreesPerRadian;
+    now.to_target_s = field<float>(torpedo, kTimeToTarget);
+    if (pistol) now.arming_m = field<float>(pistol, kArmingDistance) * kMetresPerUnit;
     now.magnetic = pistol && field<std::uint8_t>(pistol, kMagnetic);
     now.armed = pistol && field<float>(torpedo, kRun) > field<float>(pistol, kArmingDistance);
     // Outside the steering, the game changes a running torpedo's course only when it
@@ -566,6 +591,12 @@ std::vector<std::string> check_sites(Address sim, Address sim_size, std::vector<
   if (!read(kHsieCode, code) || std::memcmp(code, kHsieCodeBytes, sizeof code) != 0)
     wrong.push_back(text("h.sie's torpedo failure code, sh3.exe 0x%X, isn't the known one",
                          kHsieCode));
+
+  std::uint8_t lock[sizeof kLockedTargetCodeBytes] = {};
+  if (!read(kLockedTargetCode, lock) ||
+      std::memcmp(lock, kLockedTargetCodeBytes, sizeof lock) != 0)
+    wrong.push_back(text("the code that reads the locked target, sh3.exe 0x%X, isn't the known one",
+                         kLockedTargetCode));
 
   for (const FieldUse& use : kFieldUses) {
     const char* why = nullptr;
