@@ -31,11 +31,13 @@ void step_end_of_run(Moment& m, float dt_s) {
   const bool cut_short = m.now.range_m < m.run.full_range_m;
   if (cut_short || !m.now.armed || m.run.dud) return;
   const bool magnetic = counts_as_magnetic(m.plan, m.run);
+  std::string where = text("at %.0f m of run", m.now.run_m);
+  // A homing torpedo's chance doesn't depend on it.
+  if (m.plan.type != TorpedoType::T5 && m.plan.type != TorpedoType::T11)
+    where += magnetic ? ", counts as magnetic" : ", counts as impact";
   if (!m.roll(kEndOfRunName,
               magnetic ? m.plan.end_of_run->magnetic_pct : m.plan.end_of_run->impact_pct,
-              m.plan.end_of_run->forced,
-              text("at %.0f m of run, counts as %s", m.now.run_m,
-                   magnetic ? "magnetic" : "impact")))
+              m.plan.end_of_run->forced, where))
     return;
   m.run.set_off_by = kEndOfRunName;
   m.explode();

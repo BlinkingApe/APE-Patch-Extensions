@@ -1905,6 +1905,8 @@ TEST_CASE("end of run: the roll's row says what the pistol counted as") {
   const Torpedo t = ran_out(rolled_plan(magnetic(TorpedoType::T2, {1940, 1, 1})));
   CHECK(row_of(t.rows, "roll", "end_of_run").detail.find(" m of run, counts as magnetic") !=
         std::string::npos);
+  const Torpedo homing = ran_out(rolled_plan(shot_of(TorpedoType::T5)));
+  CHECK(row_of(homing.rows, "roll", "end_of_run").detail.find("counts as") == std::string::npos);
 }
 
 // -- a ship's wake
@@ -1916,6 +1918,7 @@ namespace {
 struct Wake {
   float speed_kn = 10, length_m = 100, heading_deg = 0;
   float frame_s = 0.05f;  // the game moves ships once a frame, and torpedoes in short steps
+  bool uneven = false;    // not every frame takes as long
   bool own_boat = false, armed = true;
   float origin_jump_m = 0;  // the game moves its zero point this far now and then
   float behind_m = 75, aside_m = 0;  // from the stern
@@ -1923,7 +1926,8 @@ struct Wake {
   tf::Plan plan = forced_plan("wake_explosion", 1, TorpedoType::T5);
   tf::RunState run;
   std::vector<tf::TraceRow> rows;
-  double t_s = 0, went_m = 0, origin_m = 2300000;
+  double t_s = 0, went_m = 0, origin_m = 2300000, next_frame_s = 0;
+  int frame = 0;
   bool exploded = false;
 
   Wake& go(double seconds) {
@@ -1931,12 +1935,13 @@ struct Wake {
     const float heading = heading_deg / 57.29578f;
     const tf::Point ahead = {std::sin(heading), std::cos(heading)};
     for (const double end = t_s + seconds; t_s < end && !exploded; t_s += kStep) {
-      const double before = went_m;
-      if (std::floor(t_s / frame_s + 1e-6) != std::floor((t_s - kStep) / frame_s + 1e-6))
-        went_m += speed_kn * 0.515 * frame_s;
-      // The new zero point comes with a new frame.
-      if (went_m != before && static_cast<int>(t_s / frame_s + 0.5) % 5 == 0)
-        origin_m += origin_jump_m;
+      if (t_s > next_frame_s - 1e-6) {
+        const double lengths[] = {1, 1.4, 0.7, 1.2, 0.8, 1.3, 0.6};
+        const double took_s = uneven ? frame_s * lengths[frame % 7] : frame_s;
+        next_frame_s += took_s;
+        went_m += speed_kn * 0.515 * took_s;
+        if (++frame % 5 == 0) origin_m += origin_jump_m;
+      }
       tf::TorpedoState now = at(static_cast<float>(12.6 * t_s), 24.5f, 4);
       now.range_m = 5700;
       now.set_depth_m = 4;
@@ -1991,6 +1996,19 @@ TEST_CASE("wake: only behind a ship making 4 knots or more, also under time comp
       CHECK(explodes(w) == (speed_kn > 4));
     }
   }
+}
+
+TEST_CASE("wake: the speed is right within 15% when the game's frames vary in length") {
+  for (const float frame_s : {0.4f, 1.0f, 2.0f})
+    for (const float speed_kn : {3.4f, 4.7f}) {
+      CAPTURE(frame_s);
+      CAPTURE(speed_kn);
+      Wake w;
+      w.uneven = true;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      CHECK(w.go(120).exploded == (speed_kn > 4));
+    }
 }
 
 TEST_CASE("wake: the game moving its zero point is no speed") {

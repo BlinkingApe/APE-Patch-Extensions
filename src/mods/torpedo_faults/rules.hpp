@@ -285,7 +285,8 @@ struct ShipTrack {
   const void* id = nullptr;
   double x = 0, z = 0;     // when last seen
   bool measuring = false;  // it has moved since it was first seen
-  double from_x = 0, from_z = 0, from_s = 0;
+  double from_x = 0, from_z = 0, from_s = 0;  // the last measurement, and moves since
+  int moves = 0;
   double speed_ms = 0;
 };
 

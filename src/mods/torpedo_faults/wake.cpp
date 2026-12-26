@@ -15,6 +15,9 @@ constexpr float kSlowestWithWake = 4;  // knots
 // ones in between. So a speed is measured only from one move of the ship to another.
 void look_at(ShipTrack& t, double x, double z, double now_s) {
   constexpr double kMeasureFor = 2, kStandsStill = 30;  // seconds
+  // These steps aren't all as long, and a move belongs to the one before it or after it.
+  // Over several moves that evens out.
+  constexpr int kLeastMoves = 5;
   const bool moved = x != t.x || z != t.z;
   t.x = x;
   t.z = z;
@@ -23,9 +26,11 @@ void look_at(ShipTrack& t, double x, double z, double now_s) {
     if (took > kStandsStill) t.speed_ms = 0;
     return;
   }
-  if (t.measuring && took < kMeasureFor) return;
+  ++t.moves;
+  if (t.measuring && (took < kMeasureFor || t.moves < kLeastMoves)) return;
   if (t.measuring) t.speed_ms = std::hypot(x - t.from_x, z - t.from_z) / took;
   t.measuring = true;
+  t.moves = 0;
   t.from_x = x;
   t.from_z = z;
   t.from_s = now_s;
