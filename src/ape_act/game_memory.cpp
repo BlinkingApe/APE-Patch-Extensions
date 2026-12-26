@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "ape_act/code_scan.hpp"
 #include "core/aob.hpp"
 
 namespace ape {
@@ -111,30 +112,12 @@ bool chain(std::uint32_t root, const std::uint32_t* offsets, std::size_t n,
   return true;
 }
 
-// Finds `sig` in every executable section of the host image; it must match
-// exactly once across all of them (OAE's sh3.exe has three).
+// Reads the address in `sig`, which must match exactly once across the executable
+// sections of the host image (OAE's sh3.exe has three).
 const char* resolve(const aob::Signature& sig, std::uint32_t& out) {
-  aob::Compiled c;
-  if (!aob::compile(sig.pattern, c)) return "malformed pattern";
-  const auto* base = reinterpret_cast<const std::uint8_t*>(GetModuleHandleW(nullptr));
-  if (!base) return "no host image";
-  const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
-  const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
-  std::size_t hits = 0;
-  const std::uint8_t* match = nullptr;
-  for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
-    if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
-    const std::uint8_t* start = base + sec->VirtualAddress;
-    std::size_t size = sec->Misc.VirtualSize;
-    if (sec->SizeOfRawData < size) size = sec->SizeOfRawData;
-    std::size_t first = 0;
-    const std::size_t n = aob::count(c, start, size, &first);
-    if (n && !match) match = start + first;
-    hits += n;
-  }
-  if (hits == 0) return "no match";
-  if (hits > 1) return "more than one match";
+  const char* why = nullptr;
+  const std::uint8_t* const match = find_in_code(GetModuleHandleW(nullptr), sig.pattern, &why);
+  if (!match) return why;
   std::memcpy(&out, match + sig.operand_at, sizeof out);
   return nullptr;
 }

@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/rates.hpp"
 #include "mods/torpedo_faults/report.hpp"
@@ -284,6 +285,34 @@ TEST_CASE("'Dud torpedoes' off: no fault, not even a forced one") {
   CHECK(order(s, 1, 1, in).launch == LaunchFault::None);
   CHECK(tf::order_shot(s, 1, 1, in, &forced).launch == LaunchFault::None);
   CHECK(tf::order_shot(s, 1, 1, in, &forced).fails_below_deg == 0);
+}
+
+TEST_CASE("'Dud torpedoes' off: the game's own failures stay off, and nothing else is changed") {
+  tf::ShotInputs in = shot_of(TorpedoType::T2);
+  in.magnetic = true;
+  in.wind_ms = 15;
+  in.dud_torpedoes_on = false;
+  const tf::Forced forced = {LaunchFault::CircularRun, true};
+  for (const tf::Forced* f : {static_cast<const tf::Forced*>(nullptr), &forced}) {
+    const tf::Plan plan = tf::order_shot(tf::kDefaultSettings, 1, 1, in, f);
+    CHECK(plan.standing.empty());
+    tf::RunState run;
+    const tf::StepResult first = tf::step(1, plan, run, at(0, 30, 4), 0.05f);
+    CHECK(written(first, tf::Field::FailsBelowDeg) == 0);
+    CHECK(written(first, tf::Field::StockWaveSensitivity) == 0);
+    CHECK(first.writes.size() == 2);
+    CHECK(tf::step(1, plan, run, at(600, 30, 4), 0.05f).writes.empty());
+  }
+}
+
+TEST_CASE("h.sie's failures are off for single-player orders and as it had them for all others") {
+  constexpr int kSingle = 0, kMultiplayer = 1, kReplay = 2, kLoading = 3, kUnknown = -1;
+  for (const int original : {0xFF, 0x01, 0x00}) {
+    const auto as_h_sie_had_it = static_cast<std::uint8_t>(original);
+    CHECK(tf::hsie_switch(kSingle, as_h_sie_had_it) == 0);
+    for (const int mode : {kMultiplayer, kReplay, kLoading, kUnknown})
+      CHECK(tf::hsie_switch(mode, as_h_sie_had_it) == original);
+  }
 }
 
 TEST_CASE("a forced fault ignores its chance and its group") {

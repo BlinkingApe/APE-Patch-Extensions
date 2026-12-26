@@ -76,6 +76,7 @@ target_include_directories(torpedo_faults_core PUBLIC src)
 # faults hooks the game (ADR-0001's exception).
 add_library(ape_act SHARED
   src/ape_act/dllmain.cpp
+  src/ape_act/code_scan.cpp
   src/ape_act/depth_stress_constants.cpp
   src/ape_act/feature_flags.cpp
   src/ape_act/game_memory.cpp
