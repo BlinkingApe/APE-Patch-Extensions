@@ -10,6 +10,9 @@ how to force a fault. The rules themselves are in
 - Turn on the game's **Dud torpedoes** realism option. With it off no torpedo fails, not
   even a forced one.
 - Play a single mission or career. In multiplayer the feature stays out.
+  h.sie's own torpedo failures then work as they did without APE.
+- If `ape_act.log` says `mismatch`, this game has other code than the feature knows. It
+  then changes nothing, and the line names the place that differs.
 
 ## The text file
 

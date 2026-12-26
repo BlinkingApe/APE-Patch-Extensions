@@ -23,8 +23,10 @@
 #include <string>
 #include <vector>
 
+#include "ape_act/code_scan.hpp"
 #include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults_settings.hpp"
+#include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/report.hpp"
 #include "mods/torpedo_faults/rules.hpp"
 #include "mods/torpedo_faults/shot_table.hpp"
@@ -46,6 +48,9 @@ constexpr Address kSingleFireCall = 0x511F1C;
 constexpr Address kSalvoFireCall = 0x512297;
 constexpr Address kCallLength = 5;  // E8 and a 32-bit distance
 constexpr Address kLockedTarget = 0x5547EC;  // the ship the player has locked, or null
+// The game's own code that reads it before a shot: mov ecx, [kLockedTarget].
+constexpr Address kLockedTargetCode = 0x511C32;
+constexpr std::uint8_t kLockedTargetCodeBytes[] = {0x8B, 0x0D, 0xEC, 0x47, 0x55, 0x00};
 // h.sie's torpedo failure fix: its code tests this byte and does nothing at 0.
 constexpr Address kHsieSwitch = 0x63CF12;
 constexpr Address kHsieCode = 0x63404A;
@@ -68,7 +73,7 @@ constexpr TorpedoClass kClasses[kClassCount] = {
 // A destructor starts with this: push esi; mov esi, ecx.
 constexpr std::uint8_t kDestructorBytes[] = {0x56, 0x8B, 0xF1};
 
-// Multiplayer.act, from its load address: 0 is single player.
+// Multiplayer.act, from its load address. hsie_fix.hpp has its values.
 constexpr Address kGameMode = 0x59854;
 
 // sh3sim.act, from its load address: the first link of the list of ships.
@@ -122,6 +127,41 @@ constexpr Address kMagnetic = 0x24;  // one byte
 constexpr Address kMagneticPeak = 0x28;  // the strongest reading so far
 constexpr Address kWaveSensitivity = 0x2C;
 
+// The game's own instructions that use the fields above, in sh3sim.act. Each must be
+// there exactly once, or the fields may not be where this code expects them. A field
+// that is added here needs its instruction added, too. ?? is an address or a distance.
+struct FieldUse {
+  const char* fields;
+  const char* pattern;
+};
+constexpr FieldUse kFieldUses[] = {
+    {"the torpedo's type", "8B 83 A8 00 00 00 33 F6 83 F8 0A"},
+    {"the torpedo's world and its date",
+     "8B 4B 48 66 8B 81 2C 08 00 00 66 3D 97 07 77 13 75 0A 66 83 B9 2E 08 00 00 07"},
+    {"the torpedo's realism settings",
+     "33 C0 89 46 48 E8 ?? ?? ?? ?? 8D 7E 58 53 8B CF 89 46 4C"},
+    {"the 'Dud torpedoes' option", "E8 ?? ?? ?? ?? 3B C3 74 39 39 58 28 8B C6 75 34"},
+    {"the torpedo's set depth", "00 00 00 00 D9 47 60 D9 E0 D8 A5 BC 00 00 00"},
+    {"the torpedo's dive limit",
+     "D8 8D C0 00 00 00 D8 A5 0C 01 00 00 D9 05 ?? ?? ?? ?? D9 C1 DA E9 DF E0 F6 C4 44 7B 45"},
+    {"the torpedo's course and yaw", "75 64 D9 85 F4 00 00 00 D8 A5 08 01 00 00"},
+    {"the torpedo's time to the target",
+     "D9 85 F8 00 00 00 D8 A4 24 AC 00 00 00 D9 95 F8 00 00 00"},
+    {"the torpedo's turn rate", "D8 8D 10 01 00 00 D9 5C 24 10"},
+    {"the torpedo's run, range and speed",
+     "D9 85 04 01 00 00 D8 9D 00 01 00 00 DF E0 F6 C4 41 75 1C D9 05 ?? ?? ?? ?? D9 85 FC 00 00 00"},
+    {"the torpedo's scene object and blast effect",
+     "8B 45 2C 83 C0 5C 50 55 C7 85 D8 00 00 00 00 00 00 00"},
+    {"the torpedo's pistol and its arming distance",
+     "8B 8D E8 00 00 00 85 C9 0F 84 ?? ?? ?? ?? D9 85 04 01 00 00 D8 19"},
+    {"the pistol's magnetic setting", "8A 46 24 84 C0 89 74 24 10 0F 84"},
+    {"the pistol's strongest magnetic reading", "D8 59 28 DF E0 F6 C4 05 7B 42 D9 41 28"},
+    {"the pistol's wave sensitivity", "D9 82 B8 0D 00 00 D8 4E 2C"},
+    {"the pistol's dud angles",
+     "83 C1 04 8D 9B 00 00 00 00 D8 11 DF E0 F6 C4 41 7B 0D 46 83 C1 08 83 FE 04"},
+    {"the pistol's dud chances", "8B 4C 24 10 D8 5C F1 08"},
+};
+
 // What the fire function's owner leads to.
 constexpr Address kTubeSystem = 0x494;
 constexpr Address kTubes = 0xAC;
@@ -134,6 +174,7 @@ struct State {
   Session session;
   ShotTable shots;
   Address sim = 0;                  // where sh3sim.act is
+  std::uint8_t hsie_original = 0;   // h.sie's switch as APE found it
   std::FILE* table = nullptr;       // both null = the trace is off
   std::FILE* report = nullptr;
   const void* ordered = nullptr;    // the torpedo inside the original fire function
@@ -198,10 +239,23 @@ T& field(void* object, Address offset) {
 
 // -- When a shot is ordered --------------------------------------------------
 
-bool single_player() {
+// -1 when it can't be read, which counts as "not single player".
+std::int32_t game_mode() {
   const HMODULE module = GetModuleHandleW(L"Multiplayer.act");
   std::int32_t mode = -1;
-  return module && read(reinterpret_cast<Address>(module) + kGameMode, mode) && mode == 0;
+  if (!module || !read(reinterpret_cast<Address>(module) + kGameMode, mode)) return -1;
+  return mode;
+}
+
+// It is on a read-only page. False when it couldn't be written.
+bool set_hsie_switch(std::uint8_t value) {
+  auto* const at = reinterpret_cast<volatile std::uint8_t*>(kHsieSwitch);
+  if (*at == value) return true;
+  DWORD before = 0, ignored = 0;
+  if (!VirtualProtect(const_cast<std::uint8_t*>(at), 1, PAGE_READWRITE, &before)) return false;
+  *at = value;
+  VirtualProtect(const_cast<std::uint8_t*>(at), 1, before, &ignored);
+  return true;
 }
 
 // The stack as the fire function finds it. h.sie owns that function's start, so
@@ -258,7 +312,10 @@ void __cdecl before_fire(const FireCall* call) {
   try {
     Address torpedo = 0;
     ShotInputs in;
-    if (!single_player() || !read_order(*call, torpedo, in)) return;
+    const std::int32_t mode = game_mode();
+    // h.sie reads it as soon as the original fire function starts.
+    set_hsie_switch(hsie_switch(mode, s.hsie_original));
+    if (mode != kSinglePlayer || !read_order(*call, torpedo, in)) return;
 
     std::int32_t fired_before = 0;
     const bool salvo = call->return_address == kSalvoFireCall + kCallLength;
@@ -491,15 +548,6 @@ bool swap_in(const Hook& h, Address value) {
   return true;
 }
 
-bool switch_hsie_off() {
-  DWORD before = 0, ignored = 0;
-  auto* const at = reinterpret_cast<volatile std::uint8_t*>(kHsieSwitch);
-  if (!VirtualProtect(const_cast<std::uint8_t*>(at), 1, PAGE_READWRITE, &before)) return false;
-  *at = 0;
-  VirtualProtect(const_cast<std::uint8_t*>(at), 1, before, &ignored);
-  return true;
-}
-
 // Reads every site and compares it with what this code was written against. Returns
 // what doesn't match, one line each; empty means every hook in `hooks` may go in:
 // steering and destructor for each class in turn, then the two fire calls.
@@ -543,6 +591,18 @@ std::vector<std::string> check_sites(Address sim, Address sim_size, std::vector<
   if (!read(kHsieCode, code) || std::memcmp(code, kHsieCodeBytes, sizeof code) != 0)
     wrong.push_back(text("h.sie's torpedo failure code, sh3.exe 0x%X, isn't the known one",
                          kHsieCode));
+
+  std::uint8_t lock[sizeof kLockedTargetCodeBytes] = {};
+  if (!read(kLockedTargetCode, lock) ||
+      std::memcmp(lock, kLockedTargetCodeBytes, sizeof lock) != 0)
+    wrong.push_back(text("the code that reads the locked target, sh3.exe 0x%X, isn't the known one",
+                         kLockedTargetCode));
+
+  for (const FieldUse& use : kFieldUses) {
+    const char* why = nullptr;
+    if (!find_in_code(reinterpret_cast<HMODULE>(sim), use.pattern, &why))
+      wrong.push_back(text("sh3sim.act's code for %s: %s", use.fields, why));
+  }
   return wrong;
 }
 
@@ -655,6 +715,7 @@ void run(Logger& log) {
   // Everything the hooks use comes before the first of them.
   g_state = new State;
   g_state->sim = sim;
+  g_state->hsie_original = *reinterpret_cast<const std::uint8_t*>(kHsieSwitch);
   Session& session = g_state->session;
   session.version = APE_VERSION;
   session.settings = settings;
@@ -668,14 +729,17 @@ void run(Logger& log) {
     log.logf("[torpedo-faults] not started: a hook couldn't be written. All were taken out again");
     return;
   }
-  // Last, so that a failed start leaves h.sie's fix working.
-  if (!switch_hsie_off()) {
+  // Last, so that a failed start leaves h.sie's fix working. From here on, each order
+  // sets it for its own game mode.
+  if (!set_hsie_switch(hsie_switch(kSinglePlayer, g_state->hsie_original))) {
     for (const Hook& h : hooks) swap_in(h, h.original);
     log.logf("[torpedo-faults] not started: h.sie's torpedo failures couldn't be switched off");
     return;
   }
   log.logf("[torpedo-faults] started: %s, seed %u", settings_text(settings).c_str(),
            session.seed);
+  log.logf("[torpedo-faults] h.sie's own torpedo failures: off for single player; 0x%02X, as found, "
+           "for the rest", g_state->hsie_original);
   const std::string rates = changed_rates(session.options.rates);
   if (!rates.empty()) log.logf("[torpedo-faults] rates from the text file: %s", rates.c_str());
   if (session.options.trace) open_trace(log);

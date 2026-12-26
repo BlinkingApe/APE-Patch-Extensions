@@ -398,7 +398,7 @@ Checked in OAE 2.0 TEST_3 and byte-identical in GWX-KC 2.5. `sh3.exe` addresses 
 | Answers | 0 fired; 1 refused with no message (use this); 9 too damaged |
 | New salvo | On entry from the salvo call, the count of shots already fired is at `[esp+0x3c]`; 0 means a new salvo |
 | h.sie's fix | Byte `0x63cf12`, on a read-only page. First check that `0x63404a` holds `80 3d 12 cf 63 00 ff`. Remember the old value |
-| Locked target | `sh3.exe` `0x5547ec`: an object, or null without a lock. Read it at the order |
+| Locked target | `sh3.exe` `0x5547ec`: an object, or null without a lock. Read it at the order. First check that `0x511c32` holds `8b 0d ec 47 55 00` |
 | Game mode | `Multiplayer.act` `+0x59854`, 32-bit: 0 single player, 1 multiplayer, 2 replay, 3 loading. Read it at the order |
 
 sh-modloader hooks `sh3sim.act` `+0x21ca3` and `sh3.exe` `0x511ec5` and `0x512241`. None overlaps. `sh3sim.act` may load after `ape.act`, so wait for it on APE's own thread.
