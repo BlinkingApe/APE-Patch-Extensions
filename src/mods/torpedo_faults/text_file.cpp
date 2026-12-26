@@ -48,11 +48,15 @@ void parse_force(const std::string& value, ParsedText& out) {
   out.options.force.clear();
   if (value.empty()) return;
   for (const std::string& entry : split(value, ',')) {
-    LaunchFault fault = LaunchFault::None;
-    if (!launch_fault_named(lower(entry), fault))
-      out.notes.push_back("ForceFaults: '" + entry + "' is not a fault that can be "
-                          "forced; that shot gets none");
-    out.options.force.push_back(fault);
+    Forced faults;
+    for (const std::string& name : split(lower(entry), '+'))
+      if (!add_fault_named(name, faults)) {
+        out.notes.push_back("ForceFaults: '" + entry + "' can't be forced: '" + name +
+                            "' is unknown or a second launch fault; that shot gets none");
+        faults = Forced();
+        break;
+      }
+    out.options.force.push_back(faults);
   }
 }
 
@@ -83,7 +87,7 @@ bool parse_trace_key(const std::string& key, const std::string& value, ParsedTex
 
 }  // namespace
 
-const LaunchFault* TextOptions::forced(int number) const {
+const Forced* TextOptions::forced(int number) const {
   if (!trace || force.empty() || number < 1) return nullptr;
   const std::size_t i = static_cast<std::size_t>(number) - 1;
   return i < force.size() ? &force[i] : &force.back();

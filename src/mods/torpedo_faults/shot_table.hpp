@@ -8,6 +8,7 @@
 // destroys the torpedo: an old one must never meet a new torpedo.
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include "mods/torpedo_faults/rules.hpp"
@@ -21,6 +22,9 @@ struct Shot {
   int salvo = 0;   // the same for every shot of one salvo
   Plan plan;
   RunState run;
+  // Where the torpedo was steering when its last step's steering was done. Null
+  // before that.
+  std::optional<float> course;
 };
 
 class ShotTable {

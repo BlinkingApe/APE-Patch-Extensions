@@ -1,5 +1,8 @@
 #include "mods/torpedo_faults/rules.hpp"
 
+#include <cmath>
+#include <tuple>
+
 namespace ape {
 namespace torpedo_faults {
 
@@ -7,6 +10,16 @@ namespace {
 
 bool homing_or_contact_homing(TorpedoType t) {
   return t == TorpedoType::T4 || t == TorpedoType::T5 || t == TorpedoType::T11;
+}
+
+// "Early" in the rate tables: up to 31 May 1940.
+bool early(const Date& d) {
+  return std::tie(d.year, d.month, d.day) < std::make_tuple(1940, 6, 1);
+}
+
+double with_settings(double pct, const Settings& s, std::uint32_t Settings::*group) {
+  pct = s.*group ? pct * s.multiplier : 0;
+  return pct > 100 ? 100 : pct;
 }
 
 // -- The Launch Faults' chances, in percent before the multiplier ------------
@@ -26,6 +39,34 @@ struct LaunchFaultRule {
 constexpr LaunchFaultRule kLaunchFaults[] = {
     {LaunchFault::DeadTorpedo, "dead_torpedo", &Settings::propulsion, dead_torpedo_pct},
 };
+
+// -- Duds --------------------------------------------------------------------
+
+constexpr char kDudName[] = "dud";
+
+// Before the multiplier. Empty for a type that has no duds.
+std::vector<DudChance> dud_chances(const ShotInputs& in) {
+  if (homing_or_contact_homing(in.type) || in.type == TorpedoType::T7) return {};
+  if (early(in.date)) return {{10, 100}, {21, 75}, {50, 33}, {kEveryAngle, 5}};
+  return {{6, 100}, {10, 50}, {kEveryAngle, 0.5}};
+}
+
+void order_dud(const Settings& settings, std::uint32_t seed, int shot, const ShotInputs& in,
+               const Forced* forced, Plan& plan) {
+  plan.dud_chances = dud_chances(in);
+  if (plan.dud_chances.empty()) {
+    plan.forced_dud_impossible = forced && forced->dud;
+    return;
+  }
+  for (DudChance& c : plan.dud_chances) c.pct = with_settings(c.pct, settings, &Settings::pistol);
+  if (forced) {
+    plan.fails_below_deg = forced->dud ? kEveryAngle : 0;
+    return;
+  }
+  plan.dud_rolled = roll_pct(seed, shot, kDudName);
+  for (const DudChance& c : plan.dud_chances)
+    if (plan.dud_rolled < c.pct) plan.fails_below_deg = c.below_deg;
+}
 
 const char* type_name(TorpedoType t) {
   switch (t) {
@@ -63,14 +104,16 @@ const char* name_of(LaunchFault fault) {
   return "none";
 }
 
-bool launch_fault_named(const std::string& name, LaunchFault& out) {
-  if (name == "none") {
-    out = LaunchFault::None;
+bool add_fault_named(const std::string& name, Forced& to) {
+  if (name == "none") return true;
+  if (name == kDudName) {
+    to.dud = true;
     return true;
   }
+  if (to.launch != LaunchFault::None) return false;
   for (const LaunchFaultRule& r : kLaunchFaults)
     if (name == r.name) {
-      out = r.fault;
+      to.launch = r.fault;
       return true;
     }
   return false;
@@ -87,17 +130,15 @@ double roll_pct(std::uint32_t seed, int shot, const char* purpose) {
 }
 
 Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
-                const ShotInputs& in, const LaunchFault* forced) {
+                const ShotInputs& in, const Forced* forced) {
   Plan plan;
   if (!in.dud_torpedoes_on) return plan;
-  for (const LaunchFaultRule& r : kLaunchFaults) {
-    double pct = settings.*r.group ? r.pct(in) * settings.multiplier : 0;
-    if (pct > 100) pct = 100;
-    plan.chances.push_back({r.fault, pct});
-  }
+  order_dud(settings, seed, shot, in, forced, plan);
+  for (const LaunchFaultRule& r : kLaunchFaults)
+    plan.chances.push_back({r.fault, with_settings(r.pct(in), settings, r.group)});
   if (forced) {
     plan.forced = true;
-    plan.launch = *forced;
+    plan.launch = forced->launch;
     return plan;
   }
   plan.rolled = roll_pct(seed, shot, "launch");
@@ -119,8 +160,9 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
   r.shot = shot;
   r.kind = "input";
   r.name = "order";
-  r.detail = text("type=%s tube=%d salvo=%d set_m=%.1f dud_torpedoes=%s",
-                  type_name(in.type), in.tube, salvo, in.set_depth_m,
+  r.detail = text("type=%s tube=%d salvo=%d set_m=%.1f date=%04d-%02d-%02d dud_torpedoes=%s",
+                  type_name(in.type), in.tube, salvo, in.set_depth_m, in.date.year,
+                  in.date.month, in.date.day,
                   in.dud_torpedoes_on ? "on" : "off");
   rows.push_back(r);
   if (!in.dud_torpedoes_on) {
@@ -140,7 +182,44 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
     l.happened = c.fault == plan.launch ? "yes" : "no";
     rows.push_back(l);
   }
+  if (plan.forced_dud_impossible) {
+    TraceRow n;
+    n.shot = shot;
+    n.kind = "note";
+    n.name = "not_possible";
+    n.detail = text("%s forced, but a %s has none", kDudName, type_name(in.type));
+    rows.push_back(n);
+  }
+  if (!plan.dud_chances.empty()) {
+    TraceRow d;
+    d.shot = shot;
+    d.kind = "roll";
+    d.name = kDudName;
+    d.rolled = plan.forced ? "forced" : text("%.2f", plan.dud_rolled);
+    d.detail = plan.fails_below_deg >= kEveryAngle ? "fails at every angle"
+               : plan.fails_below_deg > 0
+                   ? text("fails if it hits below %.0f degrees", plan.fails_below_deg)
+                   : "never fails";
+    const char* before = " (below ";
+    for (const DudChance& c : plan.dud_chances) {
+      d.detail += text("%s%.0f: %.2f%%", before, c.below_deg, c.pct);
+      before = ", ";
+    }
+    d.detail += ")";
+    rows.push_back(d);
+  }
   return rows;
+}
+
+std::array<DudPair, 3> dud_pairs(float fails_below_deg) {
+  constexpr float kRadiansPerDegree = 0.01745329252f;
+  constexpr float kNever = 0;
+  // Above 1, because the game's random number can round up to 1.
+  constexpr float kAlways = 2;
+  // The game's cosine from square-on is the sine of our angle.
+  const float limit =
+      fails_below_deg >= kEveryAngle ? 1 : std::sin(fails_below_deg * kRadiansPerDegree);
+  return {{{limit, fails_below_deg > 0 ? kAlways : kNever}, {1, kNever}, {1, kNever}}};
 }
 
 StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& now,
@@ -152,7 +231,7 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
   r.kind = "did";
   if (!run.launched) {
     run.launched = true;
-    out.writes.push_back({Field::StockDudChances, 0});
+    out.writes.push_back({Field::FailsBelowDeg, plan.fails_below_deg});
     out.writes.push_back({Field::StockWaveSensitivity, 0});
     r.name = "launched";
     r.detail = where(now);
@@ -165,11 +244,23 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
       r.detail = "range set to 0 m";
       out.rows.push_back(r);
     }
-  } else if (!run.stopped && now.speed_kn <= 0) {
-    run.stopped = true;
-    r.name = "stopped";
+  } else {
     r.detail = where(now);
-    out.rows.push_back(r);
+    if (now.touched) {
+      // A hard hit takes the pistol away in the same step, so the step before
+      // counts too. Not armed yet: the game's rule, and no dud.
+      const bool dud = plan.fails_below_deg > 0 && (now.armed || run.last.armed);
+      // After a soft one the pistol stays, and the torpedo can hit again.
+      if (dud) out.writes.push_back({Field::FailsBelowDeg, kEveryAngle});
+      r.name = dud && !run.dud ? kDudName : "contact";
+      out.rows.push_back(r);
+      run.dud = run.dud || dud;
+    }
+    if (!run.stopped && now.speed_kn <= 0) {
+      run.stopped = true;
+      r.name = "stopped";
+      out.rows.push_back(r);
+    }
   }
   run.last = now;
   run.t_s += dt_s;
@@ -182,6 +273,7 @@ TraceRow result_row(int shot, const Plan& plan, const RunState& run) {
   r.t_s = run.t_s;
   r.kind = "result";
   r.name = name_of(plan.launch);
+  if (run.dud) r.name = plan.launch == LaunchFault::None ? kDudName : r.name + "+" + kDudName;
   r.detail = !run.launched ? "never launched"
              : (run.stopped ? "gone after stopping: " : "gone while running: ") + where(run.last);
   return r;

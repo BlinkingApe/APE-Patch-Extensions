@@ -8,8 +8,9 @@
 // when a shot is ordered, step() in every simulation step of its run. The game side
 // (src/ape_act/torpedo_faults.cpp) feeds them and does what they return.
 //
-// Units here are metres, seconds and knots; the game side converts.
+// Units here are metres, seconds, knots and degrees; the game side converts.
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -31,8 +32,16 @@ enum class LaunchFault { None, DeadTorpedo };
 
 // The name used in the trace and the text file; "none" for None.
 const char* name_of(LaunchFault fault);
-// The other way round. False when there is no fault of that name.
-bool launch_fault_named(const std::string& name, LaunchFault& out);
+
+// What a tester chose for one shot: exactly these faults and no others.
+struct Forced {
+  LaunchFault launch = LaunchFault::None;
+  bool dud = false;
+};
+
+// Adds the fault of that name; "none" adds nothing. False when it can't be added:
+// no fault has that name, or there is a Launch Fault already.
+bool add_fault_named(const std::string& name, Forced& to);
 
 // -- Random numbers ----------------------------------------------------------
 
@@ -43,15 +52,30 @@ double roll_pct(std::uint32_t seed, int shot, const char* purpose);
 
 // -- When a shot is ordered --------------------------------------------------
 
+struct Date {
+  int year = 0;
+  int month = 0;
+  int day = 0;
+};
+
 struct ShotInputs {
   TorpedoType type = TorpedoType::T1;
   int tube = 1;                  // as the player counts them, from 1
   float set_depth_m = 0;
+  Date date;
   bool dud_torpedoes_on = true;  // the game's realism option; off = no faults
 };
 
 struct LaunchChance {
   LaunchFault fault;
+  double pct;
+};
+
+// Fails on hitting below this angle: every hit fails.
+constexpr float kEveryAngle = 90;
+
+struct DudChance {
+  float below_deg;  // the impact angle; 90 is a square hit
   double pct;
 };
 
@@ -63,13 +87,21 @@ struct Plan {
   std::vector<LaunchChance> chances;
   double rolled = 0;
   bool forced = false;
+
+  // Duds. The angle isn't known before the hit, so the one roll is made at the
+  // order and turned into the angle below which this torpedo fails; 0 = it never
+  // does. That works because a chance never rises with the angle.
+  std::vector<DudChance> dud_chances;  // empty = this type has no duds
+  double dud_rolled = 0;
+  float fails_below_deg = 0;
+  bool forced_dud_impossible = false;  // a dud was forced on a type that has none
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
 Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
-                const ShotInputs& in, const LaunchFault* forced);
+                const ShotInputs& in, const Forced* forced);
 
-// The trace rows for an order: its inputs, then each Launch Fault.
+// The trace rows for an order: its inputs, each Launch Fault, then the dud.
 std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
                                  const Plan& plan);
 
@@ -79,15 +111,28 @@ struct TorpedoState {
   float run_m = 0;
   float speed_kn = 0;
   float depth_m = 0;
+  bool armed = false;    // it has a pistol and is past the arming distance
+  bool touched = false;  // it hit something since the last step and is still there
 };
 
 enum class Field {
-  // The game's own failures: the chances of a dud by impact angle, and the
-  // magnetic pistol's sensitivity to waves.
-  StockDudChances,
+  // All the pistol's dud chances: certain below this impact angle, none from
+  // there on. 0 = never a dud; kEveryAngle = always one, a square hit included.
+  FailsBelowDeg,
+  // The game's own failure: the magnetic pistol's sensitivity to waves.
   StockWaveSensitivity,
   RangeM,
 };
+
+// How the game's pistol holds its dud chances. On contact it takes the first pair
+// whose cosine isn't below the hit's, measured from square-on, and the torpedo
+// fails by that pair's chance, from 0 to 1.
+struct DudPair {
+  float cosine;
+  float chance;
+};
+// The pairs for Field::FailsBelowDeg.
+std::array<DudPair, 3> dud_pairs(float fails_below_deg);
 
 struct Write {
   Field field;
@@ -98,6 +143,7 @@ struct Write {
 struct RunState {
   bool launched = false;
   bool stopped = false;
+  bool dud = false;
   double t_s = 0;
   TorpedoState last;
 };
@@ -108,7 +154,7 @@ struct StepResult {
 };
 
 // One step of a torpedo that has a plan; `dt_s` is the step's length. The first
-// one switches the game's own failures off, whatever the plan.
+// one replaces the game's own failures, whatever the plan.
 StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& now,
                 float dt_s);
 

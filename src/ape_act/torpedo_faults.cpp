@@ -13,6 +13,7 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -71,6 +72,7 @@ constexpr Address kWorld = 0x48;
 constexpr Address kRealism = 0x4C;
 constexpr Address kType = 0xA8;
 constexpr Address kPistol = 0xE8;
+constexpr Address kCourse = 0xF4;
 constexpr Address kSpeed = 0xFC;
 constexpr Address kRange = 0x100;
 constexpr Address kRun = 0x104;
@@ -81,8 +83,15 @@ constexpr Address kSceneHeight = 0x60;       // in the scene object
 constexpr Address kDudTorpedoes = 0x28;      // in the realism settings
 constexpr Address kPlayerObject = 0x7F8;     // in the world
 constexpr Address kBoatObject = 0x2C;        // in the boat
-constexpr Address kDudChances[] = {0x10, 0x18, 0x20};  // in the pistol
-constexpr Address kWaveSensitivity = 0x2C;             // in the pistol
+constexpr Address kYear = 0x82C;             // in the world; 16-bit, like the next two
+constexpr Address kMonth = 0x82E;
+constexpr Address kDay = 0x832;
+
+// The pistol.
+constexpr Address kArmingDistance = 0x00;
+// The pair before these, at 0x04, is for a contact without closing speed.
+constexpr Address kDudPairs = 0x0C;
+constexpr Address kWaveSensitivity = 0x2C;
 
 // What the fire function's owner leads to.
 constexpr Address kTubeSystem = 0x494;
@@ -166,17 +175,20 @@ constexpr Address kSalvoShotsFired = 0x3C;
 bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
   Address system, tubes, boat, boat_object, world, player_object, realism;
   std::int32_t type, dud_torpedoes;
+  std::int16_t year, month, day;
   if (!read(call.owner + kTubeSystem, system) || !read(system + kTubes, tubes) ||
       !read(tubes + static_cast<Address>(call.tube) * kTubeSize, torpedo) ||
       !read(system + kBoat, boat) || !read(boat + kBoatObject, boat_object) ||
       !read(torpedo + kWorld, world) || !read(world + kPlayerObject, player_object) ||
       !read(torpedo + kRealism, realism) || !read(realism + kDudTorpedoes, dud_torpedoes) ||
-      !read(torpedo + kType, type))
+      !read(torpedo + kType, type) || !read(world + kYear, year) ||
+      !read(world + kMonth, month) || !read(world + kDay, day))
     return false;
   if (boat_object != player_object) return false;
   in.type = static_cast<TorpedoType>(type);
   in.tube = call.tube + 1;
   in.set_depth_m = call.set_depth_m;  // the torpedo still holds the old one
+  in.date = {year, month, day};
   in.dud_torpedoes_on = dud_torpedoes != 0;
   return true;
 }
@@ -262,9 +274,8 @@ __declspec(naked) void fire_wrapper() {
 void apply(void* torpedo, const Write& w) {
   void* const pistol = field<void*>(torpedo, kPistol);
   switch (w.field) {
-    case Field::StockDudChances:
-      if (pistol)
-        for (const Address at : kDudChances) field<float>(pistol, at) = w.value;
+    case Field::FailsBelowDeg:
+      if (pistol) field<std::array<DudPair, 3>>(pistol, kDudPairs) = dud_pairs(w.value);
       break;
     case Field::StockWaveSensitivity:
       if (pistol) field<float>(pistol, kWaveSensitivity) = w.value;
@@ -284,6 +295,11 @@ void on_step(void* torpedo, float dt) {
     TorpedoState now;
     now.run_m = field<float>(torpedo, kRun) * kMetresPerUnit;
     now.speed_kn = field<float>(torpedo, kSpeed) / kUnitsPerKnot;
+    void* const pistol = field<void*>(torpedo, kPistol);
+    now.armed = pistol && field<float>(torpedo, kRun) > field<float>(pistol, kArmingDistance);
+    // Outside the steering, the game changes a running torpedo's course only when it
+    // hits something without exploding: it turns along the surface.
+    now.touched = shot->course && *shot->course != field<float>(torpedo, kCourse);
     now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
@@ -313,6 +329,8 @@ template <int Class>
 void __fastcall steer_hook(void* torpedo, void*, float dt) {
   on_step(torpedo, dt);
   g_steering[Class](torpedo, dt);
+  if (Shot* const shot = g_state->shots.find(torpedo))
+    shot->course = field<float>(torpedo, kCourse);
 }
 
 template <int Class>

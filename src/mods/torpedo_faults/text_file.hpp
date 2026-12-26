@@ -19,11 +19,11 @@ struct TextOptions {
   bool trace = false;
   std::uint32_t seed = 0;  // 0 = random
   // One per shot, in firing order; the last repeats. Empty = every shot rolls.
-  std::vector<LaunchFault> force;
+  std::vector<Forced> force;
 
-  // The fault forced on shot `number` (from 1), or null. Forcing works only
+  // The faults forced on shot `number` (from 1), or null. Forcing works only
   // while the trace is on.
-  const LaunchFault* forced(int number) const;
+  const Forced* forced(int number) const;
 };
 
 struct ParsedText {
