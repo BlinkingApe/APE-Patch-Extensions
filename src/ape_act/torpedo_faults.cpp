@@ -1,10 +1,530 @@
+// Torpedo faults' game side. See torpedo_faults.hpp, and "Reference" in
+// .scratch/torpedo-faults/PRD.md for every address and offset used here.
+//
+// Two kinds of hook (the exception in ADR-0001):
+//   - the game's two calls to its fire function go to fire_wrapper(), which
+//     starts the shot's table entry and then calls the original;
+//   - in the class tables of the four torpedo classes, the steering slot (called
+//     once per step) and the destructor slot go to steer_hook() and
+//     destroy_hook(), which call what the slot held.
+// All of them run on the game's own thread. run() sets everything up on APE's.
+
 #include "ape_act/torpedo_faults.hpp"
+
+#include <windows.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "ape_act/game_root.hpp"
+#include "ape_act/torpedo_faults_settings.hpp"
+#include "mods/torpedo_faults/rules.hpp"
+#include "mods/torpedo_faults/shot_table.hpp"
+#include "mods/torpedo_faults/text_file.hpp"
+#include "mods/torpedo_faults/trace.hpp"
 
 namespace ape {
 namespace torpedo_faults {
 
+namespace {
+
+using Address = std::uint32_t;
+
+// -- Where things are --------------------------------------------------------
+
+// sh3.exe, absolute: it always loads at its fixed base.
+constexpr Address kFireFunction = 0x510A90;
+constexpr Address kSingleFireCall = 0x511F1C;
+constexpr Address kSalvoFireCall = 0x512297;
+constexpr Address kCallLength = 5;  // E8 and a 32-bit distance
+// h.sie's torpedo failure fix: its code tests this byte and does nothing at 0.
+constexpr Address kHsieSwitch = 0x63CF12;
+constexpr Address kHsieCode = 0x63404A;
+constexpr std::uint8_t kHsieCodeBytes[] = {0x80, 0x3D, 0x12, 0xCF, 0x63, 0x00, 0xFF};
+
+// sh3sim.act, from its load address.
+struct TorpedoClass {
+  const char* name;
+  Address steering_slot;
+  Address steering;  // what that slot holds
+  Address destructor_slot;
+};
+constexpr int kClassCount = 4;
+constexpr TorpedoClass kClasses[kClassCount] = {
+    {"straight-running", 0x37724, 0x2F190, 0x376B0},
+    {"LUT", 0x3768C, 0x231A0, 0x37618},
+    {"FAT", 0x37934, 0x231A0, 0x378C0},
+    {"homing", 0x377C4, 0x236B0, 0x37750},
+};
+// A destructor starts with this: push esi; mov esi, ecx.
+constexpr std::uint8_t kDestructorBytes[] = {0x56, 0x8B, 0xF1};
+
+// Multiplayer.act, from its load address: 0 is single player.
+constexpr Address kGameMode = 0x59854;
+
+// The torpedo. From its first step on, a distance is in units of 10 m.
+constexpr Address kSceneObject = 0x2C;
+constexpr Address kWorld = 0x48;
+constexpr Address kRealism = 0x4C;
+constexpr Address kType = 0xA8;
+constexpr Address kPistol = 0xE8;
+constexpr Address kSpeed = 0xFC;
+constexpr Address kRange = 0x100;
+constexpr Address kRun = 0x104;
+constexpr float kMetresPerUnit = 10.0f;
+constexpr float kUnitsPerKnot = 0.0515f;  // per second
+
+constexpr Address kSceneHeight = 0x60;       // in the scene object
+constexpr Address kDudTorpedoes = 0x28;      // in the realism settings
+constexpr Address kPlayerObject = 0x7F8;     // in the world
+constexpr Address kBoatObject = 0x2C;        // in the boat
+constexpr Address kDudChances[] = {0x10, 0x18, 0x20};  // in the pistol
+constexpr Address kWaveSensitivity = 0x2C;             // in the pistol
+
+// What the fire function's owner leads to.
+constexpr Address kTubeSystem = 0x494;
+constexpr Address kTubes = 0xAC;
+constexpr Address kTubeSize = 0x38;  // the torpedo is each tube's first field
+constexpr Address kBoat = 0x84;
+
+// -- What the feature holds while the game runs ------------------------------
+
+struct State {
+  Settings settings{};
+  TextOptions options;
+  std::uint32_t seed = 0;
+  ShotTable shots;
+  std::FILE* trace = nullptr;       // null = the trace is off
+  const void* ordered = nullptr;    // the torpedo inside the original fire function
+};
+State* g_state = nullptr;  // set before the first hook goes in, never deleted
+
+void write_rows(const std::vector<TraceRow>& rows) {
+  if (!g_state->trace || rows.empty()) return;
+  for (const TraceRow& r : rows) std::fputs(table_line(r).c_str(), g_state->trace);
+  std::fflush(g_state->trace);  // so it survives a crash
+}
+
+void write_note(int shot, const char* name, const std::string& detail) {
+  TraceRow r;
+  r.shot = shot;
+  r.kind = "note";
+  r.name = name;
+  r.detail = detail;
+  write_rows({r});
+}
+
+// -- Reading memory ----------------------------------------------------------
+
+// Fails rather than faults on a bad address. For everything outside the steps.
+bool read_bytes(Address at, void* out, std::size_t size) {
+  if (at < 0x10000) return false;  // null, or a null plus an offset
+  SIZE_T n = 0;
+  return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(at), out,
+                           size, &n) &&
+         n == size;
+}
+
+template <typename T>
+bool read(Address at, T& out) {
+  return read_bytes(at, &out, sizeof out);
+}
+
+// A field of an object the game has just handed over.
+template <typename T>
+T& field(void* object, Address offset) {
+  return *reinterpret_cast<T*>(static_cast<std::uint8_t*>(object) + offset);
+}
+
+// -- When a shot is ordered --------------------------------------------------
+
+bool single_player() {
+  const HMODULE module = GetModuleHandleW(L"Multiplayer.act");
+  std::int32_t mode = -1;
+  return module && read(reinterpret_cast<Address>(module) + kGameMode, mode) && mode == 0;
+}
+
+// The stack as the fire function finds it. h.sie owns that function's start, so
+// this is read, never changed.
+struct FireCall {
+  Address return_address;
+  Address owner;
+  std::int32_t tube;  // from 0
+  float speed_kn;
+  float set_depth_m;
+  float gyro_angle;
+  float run_time;
+  float spread;
+};
+// Entered from the salvo call: how many shots of the salvo have been fired.
+constexpr Address kSalvoShotsFired = 0x3C;
+
+// Reads one order. False when it isn't one of the player's own torpedoes.
+bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
+  Address system, tubes, boat, boat_object, world, player_object, realism;
+  std::int32_t type, dud_torpedoes;
+  if (!read(call.owner + kTubeSystem, system) || !read(system + kTubes, tubes) ||
+      !read(tubes + static_cast<Address>(call.tube) * kTubeSize, torpedo) ||
+      !read(system + kBoat, boat) || !read(boat + kBoatObject, boat_object) ||
+      !read(torpedo + kWorld, world) || !read(world + kPlayerObject, player_object) ||
+      !read(torpedo + kRealism, realism) || !read(realism + kDudTorpedoes, dud_torpedoes) ||
+      !read(torpedo + kType, type))
+    return false;
+  if (boat_object != player_object) return false;
+  in.type = static_cast<TorpedoType>(type);
+  in.tube = call.tube + 1;
+  in.set_depth_m = call.set_depth_m;  // the torpedo still holds the old one
+  in.dud_torpedoes_on = dud_torpedoes != 0;
+  return true;
+}
+
+void __cdecl before_fire(const FireCall* call) {
+  State& s = *g_state;
+  s.ordered = nullptr;
+  try {
+    Address torpedo = 0;
+    ShotInputs in;
+    if (!single_player() || !read_order(*call, torpedo, in)) return;
+
+    std::int32_t fired_before = 0;
+    const bool salvo = call->return_address == kSalvoFireCall + kCallLength;
+    if (salvo) read(reinterpret_cast<Address>(call) + kSalvoShotsFired, fired_before);
+
+    Shot& shot = s.shots.start(reinterpret_cast<const void*>(torpedo), fired_before == 0);
+    s.ordered = shot.torpedo;
+    shot.plan = order_shot(s.settings, s.seed, shot.number, in, s.options.forced(shot.number));
+    if (s.trace) write_rows(order_rows(shot.number, shot.salvo, in, shot.plan));
+  } catch (...) {
+    // Out of memory: the shot goes ahead as the game has it.
+  }
+}
+
+void __cdecl after_fire(int answer) {
+  State& s = *g_state;
+  if (!s.ordered || answer == 0) return;
+  try {
+    if (const Shot* shot = s.shots.find(s.ordered))
+      write_note(shot->number, "refused", text("by the game, answer %d", answer));
+  } catch (...) {
+  }
+  s.shots.drop(s.ordered);
+}
+
+Address g_fire_function = kFireFunction;
+
+// Stands in for the fire function at both calls: stdcall, seven arguments. The
+// original gets every register as the caller left it, because its start is
+// h.sie's own assembly.
+__declspec(naked) void fire_wrapper() {
+  __asm {
+    pushfd
+    pushad
+    mov ebp, esp
+    sub esp, 512
+    and esp, -16
+    fxsave [esp]
+    mov esi, esp
+    lea eax, [ebp + 36]          // past pushad and pushfd: the return address
+    push eax
+    cld
+    call before_fire
+    fxrstor [esi]
+    mov esp, ebp
+    popad
+    popfd
+
+    push dword ptr [esp + 28]    // each push moves the next argument here
+    push dword ptr [esp + 28]
+    push dword ptr [esp + 28]
+    push dword ptr [esp + 28]
+    push dword ptr [esp + 28]
+    push dword ptr [esp + 28]
+    push dword ptr [esp + 28]
+    call dword ptr [g_fire_function]
+
+    pushfd
+    pushad
+    push eax
+    cld
+    call after_fire
+    add esp, 4
+    popad
+    popfd
+    ret 28
+  }
+}
+
+// -- When a torpedo runs -----------------------------------------------------
+
+void apply(void* torpedo, const Write& w) {
+  void* const pistol = field<void*>(torpedo, kPistol);
+  switch (w.field) {
+    case Field::StockDudChances:
+      if (pistol)
+        for (const Address at : kDudChances) field<float>(pistol, at) = w.value;
+      break;
+    case Field::StockWaveSensitivity:
+      if (pistol) field<float>(pistol, kWaveSensitivity) = w.value;
+      break;
+    case Field::RangeM:
+      field<float>(torpedo, kRange) = w.value / kMetresPerUnit;
+      break;
+  }
+}
+
+void on_step(void* torpedo, float dt) {
+  // Other boats' torpedoes come through here too, and have no entry.
+  Shot* const shot = g_state->shots.find(torpedo);
+  if (!shot) return;
+  try {
+    void* const scene = field<void*>(torpedo, kSceneObject);
+    TorpedoState now;
+    now.run_m = field<float>(torpedo, kRun) * kMetresPerUnit;
+    now.speed_kn = field<float>(torpedo, kSpeed) / kUnitsPerKnot;
+    now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
+    const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
+    for (const Write& w : r.writes) apply(torpedo, w);
+    write_rows(r.rows);
+  } catch (...) {
+  }
+}
+
+void on_destroyed(void* torpedo) {
+  const Shot* const shot = g_state->shots.find(torpedo);
+  if (!shot) return;
+  try {
+    write_rows({result_row(shot->number, shot->plan, shot->run)});
+  } catch (...) {
+  }
+  g_state->shots.drop(torpedo);
+}
+
+using Steering = void(__thiscall*)(void* torpedo, float dt);
+using Destructor = void*(__thiscall*)(void* torpedo, int flags);
+Steering g_steering[kClassCount];
+Destructor g_destructor[kClassCount];
+
+// Methods of the game's classes: thiscall, written as fastcall with an unused
+// second register.
+template <int Class>
+void __fastcall steer_hook(void* torpedo, void*, float dt) {
+  on_step(torpedo, dt);
+  g_steering[Class](torpedo, dt);
+}
+
+template <int Class>
+void* __fastcall destroy_hook(void* torpedo, void*, int flags) {
+  on_destroyed(torpedo);
+  return g_destructor[Class](torpedo, flags);
+}
+
+// -- Checking and hooking ----------------------------------------------------
+
+struct Hook {
+  Address at;       // four bytes, replaced in one go
+  Address original;
+  Address mine;
+  DWORD protection;  // that lets them be written, without taking away execution
+};
+
+template <typename F>
+Address address_of(F* function) {
+  return reinterpret_cast<Address>(function);
+}
+
+// Swaps four bytes in one step, so the game never sees half of them, even if it
+// runs this code right now.
+bool swap_in(const Hook& h, Address value) {
+  DWORD before = 0, ignored = 0;
+  void* const at = reinterpret_cast<void*>(h.at);
+  if (!VirtualProtect(at, 4, h.protection, &before)) return false;
+  InterlockedExchange(static_cast<volatile LONG*>(at), static_cast<LONG>(value));
+  VirtualProtect(at, 4, before, &ignored);
+  FlushInstructionCache(GetCurrentProcess(), at, 4);
+  return true;
+}
+
+bool switch_hsie_off() {
+  DWORD before = 0, ignored = 0;
+  auto* const at = reinterpret_cast<volatile std::uint8_t*>(kHsieSwitch);
+  if (!VirtualProtect(const_cast<std::uint8_t*>(at), 1, PAGE_READWRITE, &before)) return false;
+  *at = 0;
+  VirtualProtect(const_cast<std::uint8_t*>(at), 1, before, &ignored);
+  return true;
+}
+
+// Reads every site and compares it with what this code was written against. Returns
+// what doesn't match, one line each; empty means every hook in `hooks` may go in:
+// steering and destructor for each class in turn, then the two fire calls.
+std::vector<std::string> check_sites(Address sim, Address sim_size, std::vector<Hook>& hooks) {
+  const Address steer[kClassCount] = {address_of(steer_hook<0>), address_of(steer_hook<1>),
+                                      address_of(steer_hook<2>), address_of(steer_hook<3>)};
+  const Address destroy[kClassCount] = {
+      address_of(destroy_hook<0>), address_of(destroy_hook<1>), address_of(destroy_hook<2>),
+      address_of(destroy_hook<3>)};
+  std::vector<std::string> wrong;
+
+  for (int i = 0; i < kClassCount; ++i) {
+    const TorpedoClass& c = kClasses[i];
+    Address held = 0;
+    if (!read(sim + c.steering_slot, held) || held != sim + c.steering)
+      wrong.push_back(text("%s torpedoes' steering slot, sh3sim.act+0x%X, holds 0x%08X instead "
+                           "of 0x%08X", c.name, c.steering_slot, held, sim + c.steering));
+    hooks.push_back({sim + c.steering_slot, held, steer[i], PAGE_READWRITE});
+
+    std::uint8_t start[sizeof kDestructorBytes] = {};
+    held = 0;
+    if (!read(sim + c.destructor_slot, held) || held < sim || held >= sim + sim_size ||
+        !read(held, start) || std::memcmp(start, kDestructorBytes, sizeof start) != 0)
+      wrong.push_back(text("%s torpedoes' destructor slot, sh3sim.act+0x%X, holds 0x%08X, which "
+                           "isn't a destructor in sh3sim.act", c.name, c.destructor_slot, held));
+    hooks.push_back({sim + c.destructor_slot, held, destroy[i], PAGE_READWRITE});
+  }
+
+  for (const Address call : {kSingleFireCall, kSalvoFireCall}) {
+    std::uint8_t opcode = 0;
+    Address distance = 0;
+    const Address next = call + kCallLength;
+    if (!read(call, opcode) || !read(call + 1, distance) || opcode != 0xE8 ||
+        next + distance != kFireFunction)
+      wrong.push_back(text("the %s fire call, sh3.exe 0x%X, doesn't call 0x%X",
+                           call == kSingleFireCall ? "single" : "salvo", call, kFireFunction));
+    hooks.push_back({call + 1, distance, address_of(fire_wrapper) - next, PAGE_EXECUTE_READWRITE});
+  }
+
+  std::uint8_t code[sizeof kHsieCodeBytes] = {};
+  if (!read(kHsieCode, code) || std::memcmp(code, kHsieCodeBytes, sizeof code) != 0)
+    wrong.push_back(text("h.sie's torpedo failure code, sh3.exe 0x%X, isn't the known one",
+                         kHsieCode));
+  return wrong;
+}
+
+// All of them or none. False when one couldn't be written; the others are back as
+// they were.
+bool install(const std::vector<Hook>& hooks) {
+  for (std::size_t i = 0; i < hooks.size(); ++i) {
+    if (swap_in(hooks[i], hooks[i].mine)) continue;
+    while (i-- > 0) swap_in(hooks[i], hooks[i].original);
+    return false;
+  }
+  return true;
+}
+
+// sh3sim.act may load after ape.act. Null if it never does.
+HMODULE wait_for_sh3sim() {
+  constexpr DWORD kPollMs = 100;
+  constexpr DWORD kGiveUpMs = 5 * 60 * 1000;
+  for (DWORD waited = 0; waited < kGiveUpMs; waited += kPollMs) {
+    if (GetModuleHandleW(L"sh3sim.act")) {
+      // It can be listed before it is ready to use. Loading it once more waits for
+      // that, and keeps it in memory for as long as the hooks are.
+      return LoadLibraryW(L"sh3sim.act");
+    }
+    Sleep(kPollMs);
+  }
+  return nullptr;
+}
+
+// -- Setting up --------------------------------------------------------------
+
+std::uint32_t random_seed() {
+  LARGE_INTEGER ticks{};
+  QueryPerformanceCounter(&ticks);
+  FILETIME now{};
+  GetSystemTimeAsFileTime(&now);
+  const auto seed = static_cast<std::uint32_t>(ticks.QuadPart) * 2654435761u ^ now.dwLowDateTime ^
+                    GetCurrentProcessId();
+  return seed ? seed : 1;  // 0 means "random" in the text file
+}
+
+ParsedText read_text_file(Logger& log) {
+  std::string content;
+  std::FILE* f = nullptr;
+  if (fopen_s(&f, (game_root() + "\\" + kTextFileName).c_str(), "rb") != 0 || !f) return {};
+  char buf[4096];
+  while (const std::size_t n = std::fread(buf, 1, sizeof buf, f)) content.append(buf, n);
+  std::fclose(f);
+  ParsedText parsed = parse_text_file(content);
+  log.logf("[torpedo-faults] %s read", kTextFileName);
+  for (const std::string& note : parsed.notes)
+    log.logf("[torpedo-faults] %s: %s", kTextFileName, note.c_str());
+  return parsed;
+}
+
+std::string settings_text(const Settings& s) {
+  return text("multiplier=%.2f course=%u depth=%u pistol=%u pattern=%u propulsion=%u",
+              s.multiplier, s.course, s.depth, s.pistol, s.pattern, s.propulsion);
+}
+
+void open_trace(Logger& log) {
+  const std::string folder = game_root() + "\\ape-torpedo-trace";
+  CreateDirectoryA(folder.c_str(), nullptr);  // it may be there already
+  SYSTEMTIME t{};
+  GetLocalTime(&t);
+  const std::string path =
+      folder + text("\\%04u-%02u-%02u_%02u%02u%02u-table.tsv", t.wYear, t.wMonth, t.wDay,
+                    t.wHour, t.wMinute, t.wSecond);
+  if (fopen_s(&g_state->trace, path.c_str(), "w") != 0 || !g_state->trace) {
+    g_state->trace = nullptr;
+    log.logf("[torpedo-faults] no trace: can't write %s", path.c_str());
+    return;
+  }
+  std::fputs(table_header().c_str(), g_state->trace);
+  write_note(0, "settings", settings_text(g_state->settings));
+  write_note(0, "seed", text("%u", g_state->seed));
+  log.logf("[torpedo-faults] trace: %s", path.c_str());
+}
+
+}  // namespace
+
 void run(Logger& log) {
-  log.logf("[torpedo-faults] not started: this build has no torpedo faults yet");
+  const Settings settings = read_deployed_settings();
+  if (const char* why = rejected(settings)) {
+    log.logf("[torpedo-faults] not started: settings rejected (%s)", why);
+    return;
+  }
+  const HMODULE module = wait_for_sh3sim();
+  if (!module) {
+    log.logf("[torpedo-faults] not started: sh3sim.act never loaded");
+    return;
+  }
+
+  const Address sim = reinterpret_cast<Address>(module);
+  const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module);
+  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(sim + dos->e_lfanew);
+  std::vector<Hook> hooks;
+  const std::vector<std::string> wrong = check_sites(sim, nt->OptionalHeader.SizeOfImage, hooks);
+  if (!wrong.empty()) {
+    for (const std::string& w : wrong) log.logf("[torpedo-faults] mismatch: %s", w.c_str());
+    log.logf("[torpedo-faults] not started: this game isn't one it knows. Nothing was changed");
+    return;
+  }
+
+  // Everything the hooks use comes before the first of them.
+  g_state = new State;
+  g_state->settings = settings;
+  g_state->options = read_text_file(log).options;
+  g_state->seed = g_state->options.seed ? g_state->options.seed : random_seed();
+  for (int i = 0; i < kClassCount; ++i) {
+    g_steering[i] = reinterpret_cast<Steering>(hooks[2 * i].original);
+    g_destructor[i] = reinterpret_cast<Destructor>(hooks[2 * i + 1].original);
+  }
+  if (!install(hooks)) {
+    log.logf("[torpedo-faults] not started: a hook couldn't be written. All were taken out again");
+    return;
+  }
+  // Last, so that a failed start leaves h.sie's fix working.
+  if (!switch_hsie_off()) {
+    for (const Hook& h : hooks) swap_in(h, h.original);
+    log.logf("[torpedo-faults] not started: h.sie's torpedo failures couldn't be switched off");
+    return;
+  }
+  log.logf("[torpedo-faults] started: %s, seed %u", settings_text(settings).c_str(),
+           g_state->seed);
+  if (g_state->options.trace) open_trace(log);
 }
 
 }  // namespace torpedo_faults

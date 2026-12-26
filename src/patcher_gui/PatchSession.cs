@@ -198,6 +198,10 @@ namespace ApePatcher
         internal Action<string> DeleteFile = File.Delete;
         internal Action<string, byte[]> WriteApeActBytes = File.WriteAllBytes;
 
+        /// <summary>Whether SH3 is running, seamed for a tool that works on a copy
+        /// of an install's files, which no running game has loaded.</summary>
+        internal Func<bool> GameRunning = GameIsRunning;
+
         public InstallReport Install { get; private set; }
 
         /// <summary>What the install currently holds, as a desired-state model the
@@ -440,11 +444,13 @@ namespace ApePatcher
 
         void ReadBack()
         {
-            // Depth stress reads back from the deployed ape.act when there is
+            // Each runtime feature reads back from the deployed ape.act when there is
             // one, else from the template's defaults (ADR-0006). A struct whose
             // marker doesn't check out is never read.
             if (!DepthStress.Read(apeAct, manifest.DepthStressStruct, Current))
                 DepthStress.Read(apeActTemplate, manifest.DepthStressStruct, Current);
+            if (!TorpedoFaults.Read(apeAct, manifest.TorpedoFaultsStruct, Current))
+                TorpedoFaults.Read(apeActTemplate, manifest.TorpedoFaultsStruct, Current);
 
             Current.MotorZoneFixApplied = Install.Applied(MotorZoneFix.PatchId);
             Current.CrushApplied = Install.Applied(CrushTime.PatchId);
@@ -645,7 +651,8 @@ namespace ApePatcher
             if (apeAct == null || !Same(apeAct, ApeAct.Build(apeActTemplate, manifest, Current))) return;
             w.DepthStress = desired.DepthApplied != Current.DepthApplied
                 || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct);
-            w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied;
+            w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied
+                || !SameStruct(apeAct, w.NewBytes, manifest.TorpedoFaultsStruct);
         }
 
         static bool SameStruct(byte[] a, byte[] b, ApeActStruct s)
@@ -789,7 +796,7 @@ namespace ApePatcher
                     ?? "APE does not recognise this install and will not write to it.";
                 return report;
             }
-            if (GameIsRunning())
+            if (GameRunning())
             {
                 report.Message = "SH3 is running. Close the game before applying, so APE is "
                     + "not writing to a binary Windows currently has loaded.";
@@ -835,6 +842,13 @@ namespace ApePatcher
                     + Fmt.Int((int)PatchState.MotorDamageMin) + "-" + Fmt.Int((int)PatchState.MotorDamageMax)
                     + " %/s, hull multiplier " + Fmt.F1(PatchState.HullMultMin) + "-"
                     + Fmt.F1(PatchState.HullMultMax) + ".";
+                return report;
+            }
+
+            if (desired.TorpedoFaultsApplied && !desired.TorpedoRateValid)
+            {
+                report.Message = "APE refused to write: the torpedo fault rate must be from "
+                    + Fmt.F1(PatchState.TorpedoRateMin) + " to " + Fmt.F1(PatchState.TorpedoRateMax) + ".";
                 return report;
             }
 
@@ -920,7 +934,7 @@ namespace ApePatcher
                     if (plan.ApeAct.DepthStress)
                         report.SitesWritten.Add(ApeAct.FileName + " depth-stress constants");
                     if (plan.ApeAct.TorpedoFaults)
-                        report.SitesWritten.Add(ApeAct.FileName + " torpedo-faults flag");
+                        report.SitesWritten.Add(ApeAct.FileName + " torpedo-faults settings");
                 }
             }
 

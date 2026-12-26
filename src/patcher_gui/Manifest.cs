@@ -138,6 +138,7 @@ namespace ApePatcher
         public const string DieselPatchId = "diesel-damage";
         public const string DepthStressStructId = "depth-stress";
         public const string FeatureFlagsStructId = "feature-flags";
+        public const string TorpedoFaultsStructId = "torpedo-faults";
 
         public int Schema;
         public int FlagTableOffset;
@@ -153,6 +154,10 @@ namespace ApePatcher
         /// <summary>Which runtime features are on in ape.act; null when the
         /// manifest records none.</summary>
         public ApeActStruct FeatureFlagsStruct;
+
+        /// <summary>Torpedo faults' settings struct in ape.act; null when the
+        /// manifest records none.</summary>
+        public ApeActStruct TorpedoFaultsStruct;
 
         public Patch Patch(string id)
         {
@@ -221,6 +226,7 @@ namespace ApePatcher
                     ApeActStruct st = ReadApeActStruct(Json.Obj(so));
                     if (st.Id == DepthStressStructId) m.DepthStressStruct = st;
                     if (st.Id == FeatureFlagsStructId) m.FeatureFlagsStruct = st;
+                    if (st.Id == TorpedoFaultsStructId) m.TorpedoFaultsStruct = st;
                 }
             return m;
         }

@@ -53,6 +53,10 @@ namespace ApePatcher.Ui
         Control depthFields;
         List<DepthField> depthInputs = new List<DepthField>();
 
+        // torpedo faults (.scratch/torpedo-faults/PRD.md)
+        CheckBox torpedoOn;
+        Label torpedoTitle, torpedoDudNote, torpedoState;
+
         // starboard motor zone fix (depth-pressure-stress ticket 33)
         CheckBox zoneOn;
         Label zoneTitle, zoneState;
@@ -343,6 +347,24 @@ namespace ApePatcher.Ui
             depthNote.Margin = new Padding(22, 2, 0, 12);
             column.Controls.Add(depthNote);
 
+            // ---- torpedo faults
+            torpedoOn = new CheckBox();
+            torpedoOn.AutoSize = true;
+            torpedoOn.Text = "";
+            torpedoTitle = Widgets.Label(TorpedoFaults.PatchName, Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(torpedoOn, torpedoTitle));
+            torpedoOn.CheckedChanged += delegate { if (!binding) { desired.TorpedoFaultsApplied = torpedoOn.Checked; Sync(); } };
+
+            torpedoDudNote = Widgets.Wrapped(TorpedoFaults.DudOptionNote, Look.Base, Look.Warn, inner);
+            torpedoDudNote.Margin = new Padding(22, 2, 0, 0);
+            column.Controls.Add(torpedoDudNote);
+
+            torpedoState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            torpedoState.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(torpedoState);
+            foreach (Control c in new Control[] { torpedoOn, torpedoTitle, torpedoState })
+                tips.SetToolTip(c, TorpedoFaults.LaunchNote);
+
             // ---- starboard motor zone fix
             zoneOn = new CheckBox();
             zoneOn.AutoSize = true;
@@ -506,6 +528,7 @@ namespace ApePatcher.Ui
             List<Control> order = new List<Control>(new Control[] { hullOn, hullMin, hullMax,
                 dieselOn, rate, bandLo, bandHi, crushOn, crushTime, depthOn });
             foreach (DepthField f in depthInputs) order.Add(f.Box);
+            order.Add(torpedoOn);
             order.Add(zoneOn);
             order.Add(apply);
             for (int i = 0; i < order.Count; i++)
@@ -614,6 +637,7 @@ namespace ApePatcher.Ui
 
                 RenderCrush(install, supported);
                 RenderDepth(install, supported);
+                RenderTorpedoes(install, supported);
                 RenderZoneFix(install, supported);
                 RenderReview();
                 RenderApplyButton();
@@ -734,6 +758,28 @@ namespace ApePatcher.Ui
                     + "stress will do nothing here.";
             Widgets.SetWrappedText(depthNote, problem, depthNote.Width);
             depthNote.Visible = problem.Length > 0;
+        }
+
+        void RenderTorpedoes(InstallReport install, bool supported)
+        {
+            bool available = supported && install.Available(TorpedoFaults.PatchId);
+            bool deployed = supported && install.Applied(TorpedoFaults.PatchId);
+
+            torpedoOn.Enabled = available;
+            torpedoOn.Checked = desired.TorpedoFaultsApplied && available;
+            torpedoTitle.ForeColor = available ? SystemColors.ControlText : Look.Dim;
+            torpedoDudNote.Visible = torpedoOn.Checked;
+
+            string state =
+                !supported ? "Unavailable — APE does not recognise this install."
+                : !available ? "Unavailable — this build of APE carries no torpedo faults module."
+                : desired.TorpedoFaultsApplied && deployed
+                    ? "APE is applied. Unchecking it and applying brings the game's and h.sie's "
+                      + "own torpedo failures back."
+                : desired.TorpedoFaultsApplied
+                    ? "Replaces the game's and h.sie's torpedo failures. " + TorpedoFaults.LaunchNote
+                : "Not applied — the game's and h.sie's own torpedo failures are untouched.";
+            Widgets.SetWrappedText(torpedoState, state, torpedoState.Width);
         }
 
         static decimal Clamp(decimal v, NumericUpDown n)

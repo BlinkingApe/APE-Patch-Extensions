@@ -1,7 +1,7 @@
 # Runtime effect via DLL injection + an in-module loop, not an inline hook
 
 > **Status note (2026-12-26): torpedo faults is the exception the last paragraph allows for.**
-> That feature (`.scratch/torpedo-faults/PRD.md`) will hook game functions: the two calls that fire
+> That feature (`.scratch/torpedo-faults/PRD.md`) hooks game functions: the two calls that fire
 > a torpedo, and the per-step steering and destructor slots of a torpedo's class. A loop that reads
 > and writes memory can't do its work: a shot can only be refused, or its fault rolled, at the moment
 > it is ordered; a fault has to be steered in every simulation step, which are at most 0.05 s apart

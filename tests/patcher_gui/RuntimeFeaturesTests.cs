@@ -132,6 +132,98 @@ namespace ApePatcher.Tests
             }
         }
 
+        // -- torpedo faults' settings ------------------------------------------
+
+        static PatchState WithTorpedoSettings(PatchState s)
+        {
+            s.TorpedoRate = 2.5;
+            s.TorpedoCourse = false;
+            s.TorpedoPattern = false;
+            return s;
+        }
+
+        static void HoldsTorpedoSettings(PatchState got, string what)
+        {
+            Check.Equal(2.5, got.TorpedoRate, what + ": rate");
+            Check.False(got.TorpedoCourse, what + ": course");
+            Check.True(got.TorpedoDepth, what + ": depth");
+            Check.True(got.TorpedoPistol, what + ": pistol");
+            Check.False(got.TorpedoPattern, what + ": pattern");
+            Check.True(got.TorpedoPropulsion, what + ": propulsion and launch");
+        }
+
+        public static void Test_TorpedoSettingsReadBackAndSurviveDepthStressChanges()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            PatchSession session = fx.Session();
+            WriteReport report = session.Apply(WithTorpedoSettings(Want(session, false, true)));
+            Check.True(report.Ok, report.Message);
+            HoldsTorpedoSettings(fx.Session().Current, "alone");
+
+            Apply(fx, true, true);
+            HoldsTorpedoSettings(fx.Session().Current, "with depth stress added");
+            Apply(fx, false, true);
+            HoldsTorpedoSettings(fx.Session().Current, "and taken out again");
+        }
+
+        public static void Test_OnlyTheTorpedoFieldsAndTheFlagsDifferFromTheTemplate()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            PatchSession session = fx.Session();
+            Check.True(session.Apply(WithTorpedoSettings(Want(session, false, true))).Ok, "applied");
+            byte[] template = fx.ApeActTemplate(), image = File.ReadAllBytes(ApeActOf(fx));
+            Check.Equal(template.Length, image.Length, "same size");
+            ApeActStruct[] mine = { fx.Manifest.FeatureFlagsStruct, fx.Manifest.TorpedoFaultsStruct };
+            int outside = 0;
+            for (int i = 0; i < image.Length; i++)
+            {
+                bool inside = false;
+                foreach (ApeActStruct s in mine)
+                    if (i >= s.Offset + s.FieldsStart && i < s.Offset + s.Size) inside = true;
+                if (!inside && image[i] != template[i]) outside++;
+            }
+            Check.Equal(0, outside, "bytes changed outside the two structs' fields");
+        }
+
+        public static void Test_AChangedTorpedoSettingIsAboutTorpedoFaultsOnly()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            Apply(fx, true, true);
+            PatchSession session = fx.Session();
+            WritePlan plan = session.Plan(WithTorpedoSettings(Want(session, true, true)));
+            Check.True(plan.Touches(TorpedoFaults.PatchId), "torpedo faults change");
+            Check.False(plan.Touches(DepthStress.PatchId), "depth stress doesn't");
+        }
+
+        public static void Test_ATorpedoRateOutOfRangeIsRefused()
+        {
+            foreach (double rate in new double[] { 0, 0.05, 3.1, -1, double.NaN })
+            {
+                Fixtures.Install fx = Fixtures.Stock(true);
+                PatchSession session = fx.Session();
+                PatchState want = Want(session, false, true);
+                want.TorpedoRate = rate;
+                WriteReport report = session.Apply(want);
+                Check.False(report.Ok, "refused");
+                Check.Contains("0.1 to 3.0", report.Message, "with the range");
+                Check.False(File.Exists(ApeActOf(fx)), "nothing written");
+            }
+        }
+
+        public static void Test_AWrongTorpedoMarkerRefusesTorpedoFaultsOnly()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            byte[] template = (byte[])fx.ApeActTemplate().Clone();
+            template[fx.Manifest.TorpedoFaultsStruct.Offset + 3] ^= 0x20;
+            fx.Template = template;
+            PatchSession session = fx.Session();
+            WriteReport report = session.Apply(Want(session, false, true));
+            Check.False(report.Ok, "refused");
+            Check.Contains("torpedo-faults marker", report.Message, "naming the marker");
+            Check.False(File.Exists(ApeActOf(fx)), "no ape.act");
+            Check.True(session.Apply(Want(session, true, false)).Ok, "depth stress alone still works");
+        }
+
         // -- an ape.act from before the flags ----------------------------------
 
         public static void Test_TheReleasedV115ApeActReadsBackAsDepthStressAloneWithItsValues()

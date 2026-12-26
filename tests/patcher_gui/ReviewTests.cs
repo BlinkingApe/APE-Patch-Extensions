@@ -357,5 +357,49 @@ namespace ApePatcher.Tests
                     kept.Add(line);
             return string.Join("\n", kept.ToArray());
         }
+
+        // -- torpedo faults ----------------------------------------------------
+
+        public static void Test_TurningTorpedoFaultsOnSaysTheOldFailuresAreReplaced()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            PatchState want = session.Current.Clone();
+            want.TorpedoFaultsApplied = true;
+            Review r = Build(session, want);
+            Check.Equal(1, r.FeatureCount, "one feature changes");
+            Check.Equal("Torpedo faults", r.Groups[0].Title, "and it is named");
+            string text = AllText(r);
+            Check.Contains("The game's own torpedo failures and h.sie's are replaced", text, "what goes");
+            Check.Contains("single player", text, "where it applies");
+            Check.Contains("Needs the game's 'Dud torpedoes' realism option", text, "what it needs");
+            Check.Contains("next game launch", text, "when it takes effect");
+        }
+
+        public static void Test_TurningTorpedoFaultsOffSaysTheOldFailuresComeBack()
+        {
+            Fixtures.Install fx = Fixtures.Stock(true);
+            PatchSession session = fx.Session();
+            PatchState want = session.Current.Clone();
+            want.TorpedoFaultsApplied = true;
+            Check.True(session.Apply(want).Ok, "applied");
+
+            PatchSession second = fx.Session();
+            PatchState off = second.Current.Clone();
+            off.TorpedoFaultsApplied = false;
+            Check.Contains("The game's own torpedo failures and h.sie's come back", AllText(Build(second, off)),
+                "what returns");
+        }
+
+        public static void Test_DepthStressAndTorpedoFaultsEachGetTheirOwnGroup()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            PatchState want = session.Current.Clone();
+            want.DepthApplied = true;
+            want.TorpedoFaultsApplied = true;
+            Review r = Build(session, want);
+            Check.Equal(2, r.FeatureCount, "both change");
+            Check.Equal("Depth stress", r.Groups[0].Title, "depth stress first");
+            Check.Equal("Torpedo faults", r.Groups[1].Title, "then torpedo faults");
+        }
     }
 }

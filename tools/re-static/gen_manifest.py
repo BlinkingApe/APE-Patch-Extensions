@@ -65,12 +65,28 @@ FEATURE_FLAGS_FIELDS = [
 ]
 FEATURE_FLAGS_SIZE = 20
 
+# Torpedo faults' settings (src/mods/torpedo_faults/settings.hpp), the same kind
+# of contract.
+TORPEDO_FAULTS_MAGIC = b"APETORP1"
+TORPEDO_FAULTS_VERSION = 1
+TORPEDO_FAULTS_FIELDS = [
+    ("multiplier", 12, "f32", "multiplier"),
+    ("course", 16, "u32", "0 off, 1 on"),
+    ("depth", 20, "u32", "0 off, 1 on"),
+    ("pistol", 24, "u32", "0 off, 1 on"),
+    ("pattern", 28, "u32", "0 off, 1 on"),
+    ("propulsion", 32, "u32", "0 off, 1 on"),
+]
+TORPEDO_FAULTS_SIZE = 36
+
 # Every marked struct in ape.act: (id, marker, version, size, fields).
 APE_ACT_STRUCTS = [
     ("depth-stress", DEPTH_STRESS_MAGIC, DEPTH_STRESS_VERSION,
      DEPTH_STRESS_SIZE, DEPTH_STRESS_FIELDS),
     ("feature-flags", FEATURE_FLAGS_MAGIC, FEATURE_FLAGS_VERSION,
      FEATURE_FLAGS_SIZE, FEATURE_FLAGS_FIELDS),
+    ("torpedo-faults", TORPEDO_FAULTS_MAGIC, TORPEDO_FAULTS_VERSION,
+     TORPEDO_FAULTS_SIZE, TORPEDO_FAULTS_FIELDS),
 ]
 
 # h.sie appends .pcode at VA 0x633000 / raw 0x145000 and .pconst at VA 0x63C000 /

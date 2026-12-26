@@ -68,6 +68,7 @@ namespace ApePatcher
             if (plan.Touches(CrushTime.PatchId)) r.Groups.Add(Crush(install, plan, desired));
             if (plan.Touches(MotorZoneFix.PatchId)) r.Groups.Add(MotorZone(desired));
             if (plan.Touches(DepthStress.PatchId)) r.Groups.Add(Depth(plan, desired));
+            if (plan.Touches(TorpedoFaults.PatchId)) r.Groups.Add(Torpedoes(plan, desired));
             r.FeatureCount = r.Groups.Count;
 
             if (r.Groups.Count == 0)
@@ -221,6 +222,31 @@ namespace ApePatcher
                 ? "water seeps in at " + Fmt.F1To2(leak) + "% of the electric engine room per game-minute"
                 : "leakage off (0)";
             return hull + "; " + seep + ".";
+        }
+
+        static ReviewGroup Torpedoes(WritePlan plan, PatchState d)
+        {
+            ReviewGroup g = new ReviewGroup();
+            g.Title = TorpedoFaults.PatchName;
+
+            if (!d.TorpedoFaultsApplied)
+            {
+                g.Lines.Add(new ReviewLine("Torpedo faults are taken out. The game's own torpedo "
+                    + "failures and h.sie's come back.", false));
+                g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+                return g;
+            }
+
+            if (plan.ApeAct != null && plan.ApeAct.Refusal != null)
+                g.Lines.Add(new ReviewLine("APE cannot set torpedo faults up from this build, so Apply will refuse.", true));
+
+            g.Lines.Add(new ReviewLine("The game's own torpedo failures and h.sie's are replaced by "
+                + "APE's, for your own torpedoes in single player.", false));
+            g.Lines.Add(new ReviewLine("Now and then a torpedo is dead: it leaves the tube, coasts "
+                + "a few metres and sinks.", false));
+            g.Lines.Add(new ReviewLine(TorpedoFaults.DudOptionNote, false));
+            g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+            return g;
         }
 
         /// <summary>The derived-stats block under the diesel fields. Threshold

@@ -42,7 +42,7 @@ ZonFile       the crush-time patch's store: finds the playable U-boat .zon
               stock, APE's, changed by another mod, or unreadable. Keeps a
               pristine <name>.zon.ape-orig for the revert (ADR-0010).
 ApeAct        the runtime features' store: ape.act's marked structs, holding
-              which features are on and depth stress's values (ADR-0006).
+              which features are on and each one's settings (ADR-0006).
 PatchSession  the only seam. Open reports what an install is and holds; Apply
               verifies every site and writes all of it or none of it.
 IniFile       surgical hsie.ini editing -- named keys only, everything else

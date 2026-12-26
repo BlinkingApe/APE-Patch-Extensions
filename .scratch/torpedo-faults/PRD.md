@@ -385,6 +385,7 @@ Checked in OAE 2.0 TEST_3 and byte-identical in GWX-KC 2.5. `sh3.exe` addresses 
 | Steering slot, once per step (`thiscall`, one float; `ret 4`) | `sh3sim.act`: straight runners `+0x37724`, LUT `+0x3768c`, FAT `+0x37934`, homing `+0x377c4` |
 | What those slots hold | `+0x2f190` (empty function; 25 other slots share it, so never patch it), `+0x231a0`, `+0x231a0`, `+0x236b0` |
 | Destructor slot (`thiscall`, one argument, `ret 4`) | `sh3sim.act`, same order: `+0x376b0`, `+0x37618`, `+0x378c0`, `+0x37750` |
+| What those slots hold | A function inside `sh3sim.act` that starts with `56 8b f1`. Check that, not its address |
 | Fire calls | `sh3.exe` `0x511f1c` (single), `0x512297` (salvo). Both call `0x510a90`, `stdcall`: owner, tube, speed (kn), depth (m), gyro angle, run time, spread. Redirect the calls; the function's start belongs to h.sie. Preserve all registers for it |
 | Answers | 0 fired; 1 refused with no message (use this); 9 too damaged |
 | New salvo | On entry from the salvo call, the count of shots already fired is at `[esp+0x3c]`; 0 means a new salvo |

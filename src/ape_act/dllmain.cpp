@@ -4,10 +4,11 @@
 // constants) out of ape.act's own .data and checks their markers and versions
 // (ADR-0006), a plain memory compare. It then starts one background thread and
 // returns. Nothing else happens under the loader lock: no file I/O, no
-// scanning, no game memory, and no function is hooked (ADR-0001).
+// scanning, no game memory, no hooks.
 //
 // The thread opens the log and starts each feature whose flag is on:
-//   - torpedo faults on a second thread, torpedo_faults::run();
+//   - torpedo faults on a second thread, torpedo_faults::run(). It is the one
+//     feature that hooks game functions (ADR-0001's exception);
 //   - depth stress on this one. On a matching marker it logs the constants,
 //     resolves the game-memory anchors and runs the poll loop at about 10 Hz:
 //     read a sample, step, write. On a mismatch it logs the reason and returns
@@ -23,6 +24,7 @@
 #include "ape_act/depth_stress_constants.hpp"
 #include "ape_act/feature_flags.hpp"
 #include "ape_act/game_memory.hpp"
+#include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults.hpp"
 #include "core/log.hpp"
 #include "mods/depth_stress/constants.hpp"
@@ -48,15 +50,6 @@ ape::FeatureFlags g_features{};
 const char* g_features_rejected = "not loaded";
 ds::Constants g_loaded{};
 ds::Verdict g_verdict{false, "not loaded"};
-
-// Directory of the host process image (the game root), where the log goes.
-std::string game_root() {
-  char buf[MAX_PATH] = {0};
-  const DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
-  std::string path(buf, n);
-  const std::size_t slash = path.find_last_of("\\/");
-  return slash == std::string::npos ? std::string() : path.substr(0, slash);
-}
 
 void log_constants(ape::Logger& log, const ds::Constants& c) {
   log.logf("[depth-stress] marker ok: %.8s v%u", c.magic,
@@ -357,7 +350,7 @@ DWORD WINAPI features_thread(LPVOID module) {
                      reinterpret_cast<LPCWSTR>(module), &pinned);
 
   // Never deleted: the features share it, and either may outlive the other.
-  ape::Logger& log = *new ape::Logger(game_root() + "\\ape_act.log");
+  ape::Logger& log = *new ape::Logger(ape::game_root() + "\\ape_act.log");
   if (g_features_rejected) {
     log.logf("[features] flags rejected (%s): no feature started",
              g_features_rejected);

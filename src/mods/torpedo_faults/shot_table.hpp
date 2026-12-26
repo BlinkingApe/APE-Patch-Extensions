@@ -1,0 +1,65 @@
+#ifndef APE_MODS_TORPEDO_FAULTS_SHOT_TABLE_HPP
+#define APE_MODS_TORPEDO_FAULTS_SHOT_TABLE_HPP
+
+// The shots that are ordered or running, by torpedo.
+//
+// A torpedo is known by its address, and the game reuses addresses. So an order
+// always starts a fresh entry, and an entry goes when the game refuses the shot or
+// destroys the torpedo: an old one must never meet a new torpedo.
+
+#include <cstddef>
+#include <vector>
+
+#include "mods/torpedo_faults/rules.hpp"
+
+namespace ape {
+namespace torpedo_faults {
+
+struct Shot {
+  const void* torpedo = nullptr;
+  int number = 0;  // from 1, in firing order; never reused
+  int salvo = 0;   // the same for every shot of one salvo
+  Plan plan;
+  RunState run;
+};
+
+class ShotTable {
+ public:
+  // A shot has been ordered. The reference holds until the next start().
+  Shot& start(const void* torpedo, bool new_salvo) {
+    drop(torpedo);
+    if (new_salvo || salvos_ == 0) ++salvos_;
+    Shot s;
+    s.torpedo = torpedo;
+    s.number = ++shots_;
+    s.salvo = salvos_;
+    entries_.push_back(s);
+    return entries_.back();
+  }
+
+  Shot* find(const void* torpedo) {
+    for (Shot& s : entries_)
+      if (s.torpedo == torpedo) return &s;
+    return nullptr;
+  }
+
+  void drop(const void* torpedo) {
+    for (std::size_t i = 0; i < entries_.size(); ++i)
+      if (entries_[i].torpedo == torpedo) {
+        entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(i));
+        return;
+      }
+  }
+
+  std::size_t size() const { return entries_.size(); }
+
+ private:
+  std::vector<Shot> entries_;
+  int shots_ = 0;
+  int salvos_ = 0;
+};
+
+}  // namespace torpedo_faults
+}  // namespace ape
+
+#endif  // APE_MODS_TORPEDO_FAULTS_SHOT_TABLE_HPP

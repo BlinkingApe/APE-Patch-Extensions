@@ -27,8 +27,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # --- Vendored dependencies ------------------------------------------------
-# MinHook was dropped in the architecture pivot: APE runs alongside and never
-# hooks a stock function (ADR-0001), so no function-hooking library is linked.
+# MinHook was dropped in the architecture pivot: APE runs alongside the game
+# (ADR-0001). Torpedo faults, its one exception, only swaps class-table slots and
+# call targets, so no function-hooking library is linked.
 
 # --- core: infra shared across every mod (logging today; AOB scanning and a
 # generic config reader land here as more mods need them — see ticket 02,
@@ -46,20 +47,32 @@ add_library(depth_stress_core STATIC
 )
 target_include_directories(depth_stress_core PUBLIC src)
 
+# --- torpedo_faults_core: the pure torpedo faults code ----------------------
+# The rules, the rolls, the shot table, the text file and the trace's format.
+# Pure like depth_stress_core.
+add_library(torpedo_faults_core STATIC
+  src/mods/torpedo_faults/rules.cpp
+  src/mods/torpedo_faults/settings.cpp
+  src/mods/torpedo_faults/text_file.cpp
+  src/mods/torpedo_faults/trace.cpp
+)
+target_include_directories(torpedo_faults_core PUBLIC src)
+
 # --- ape.act: the injected module (PE32 DLL, `.act` extension) -----------
 # DllMain verifies the feature flags and the depth-stress constants struct
 # (ADR-0006) and starts a background thread, which starts each feature that is
-# on. Depth stress reads game memory, steps and writes; nothing is hooked
-# (ADR-0001).
+# on. Depth stress reads game memory, steps and writes, without hooks; torpedo
+# faults hooks the game (ADR-0001's exception).
 add_library(ape_act SHARED
   src/ape_act/dllmain.cpp
   src/ape_act/depth_stress_constants.cpp
   src/ape_act/feature_flags.cpp
   src/ape_act/game_memory.cpp
   src/ape_act/torpedo_faults.cpp
+  src/ape_act/torpedo_faults_settings.cpp
 )
 target_include_directories(ape_act PRIVATE src)
-target_link_libraries(ape_act PRIVATE depth_stress_core)
+target_link_libraries(ape_act PRIVATE depth_stress_core torpedo_faults_core)
 
 # The Release ape.act is the patcher's template (ADR-0006), so a Release build
 # records its marked structs' file offsets in the manifest. A Debug build
@@ -91,7 +104,8 @@ add_executable(ape_tests
   tests/depth_stress_test.cpp
   tests/feature_flags_test.cpp
   tests/flooding_warning_test.cpp
+  tests/torpedo_faults_test.cpp
 )
-target_link_libraries(ape_tests PRIVATE depth_stress_core)
+target_link_libraries(ape_tests PRIVATE depth_stress_core torpedo_faults_core)
 target_include_directories(ape_tests PRIVATE third_party/doctest)
 add_test(NAME ape_tests COMMAND ape_tests)

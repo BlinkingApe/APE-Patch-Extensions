@@ -87,12 +87,48 @@ namespace ApePatcher
         }
     }
 
-    /// <summary>Torpedo faults, the other runtime feature. Only its flag so far
+    /// <summary>Torpedo faults' settings in ape.act
     /// (.scratch/torpedo-faults/PRD.md).</summary>
     public static class TorpedoFaults
     {
         public const string PatchId = "torpedo-faults";
         public const string PatchName = "Torpedo faults";
+
+        // Wording the spec asks for, here so that it is held by test.
+        public const string DudOptionNote =
+            "Needs the game's 'Dud torpedoes' realism option. With it off, no torpedo fails.";
+
+        public const string LaunchNote =
+            "Torpedo faults take effect at the next game launch, not in a game that is "
+            + "already running.";
+
+        /// <summary>Writes the desired settings into the struct in `image`. Throws
+        /// if the marker doesn't check out.</summary>
+        public static void Write(byte[] image, ApeActStruct s, PatchState d)
+        {
+            ApeAct.Require(image, s);
+            ApeAct.Put(image, s, "multiplier", d.TorpedoRate);
+            ApeAct.PutFlag(image, s, "course", d.TorpedoCourse);
+            ApeAct.PutFlag(image, s, "depth", d.TorpedoDepth);
+            ApeAct.PutFlag(image, s, "pistol", d.TorpedoPistol);
+            ApeAct.PutFlag(image, s, "pattern", d.TorpedoPattern);
+            ApeAct.PutFlag(image, s, "propulsion", d.TorpedoPropulsion);
+        }
+
+        /// <summary>Reads the struct back. False, leaving the model alone, if it
+        /// can't be found, as in an ape.act from before this feature.</summary>
+        public static bool Read(byte[] image, ApeActStruct s, PatchState into)
+        {
+            int at = ApeAct.Locate(image, s);
+            if (at < 0) return false;
+            into.TorpedoRate = Math.Round(ApeAct.Get(image, at, s, "multiplier"), 2);
+            into.TorpedoCourse = ApeAct.GetFlag(image, at, s, "course");
+            into.TorpedoDepth = ApeAct.GetFlag(image, at, s, "depth");
+            into.TorpedoPistol = ApeAct.GetFlag(image, at, s, "pistol");
+            into.TorpedoPattern = ApeAct.GetFlag(image, at, s, "pattern");
+            into.TorpedoPropulsion = ApeAct.GetFlag(image, at, s, "propulsion");
+            return true;
+        }
     }
 
     /// <summary>The file itself: its template, its marked structs, and which
@@ -136,6 +172,7 @@ namespace ApePatcher
             PutFlag(image, m.FeatureFlagsStruct, "depth_stress", d.DepthApplied);
             PutFlag(image, m.FeatureFlagsStruct, "torpedo_faults", d.TorpedoFaultsApplied);
             if (d.DepthApplied) DepthStress.Write(image, m.DepthStressStruct, d);
+            if (d.TorpedoFaultsApplied) TorpedoFaults.Write(image, m.TorpedoFaultsStruct, d);
             return image;
         }
 

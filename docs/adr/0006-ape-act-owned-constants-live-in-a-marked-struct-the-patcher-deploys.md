@@ -7,10 +7,11 @@
 > The depth-stress struct and its version are unchanged, because raising the version would make older
 > files unreadable. An `ape.act` without the flags is from v1.15 or earlier and reads back as depth
 > stress on, torpedo faults off. The patcher deploys the file while either flag is wanted and
-> deletes it when neither is; a feature that is off keeps the template's defaults. The manifest
-> records every struct's offset.
+> deletes it when neither is; a feature that is off keeps the template's defaults. Torpedo faults'
+> settings are a third struct (`src/mods/torpedo_faults/settings.hpp`, marker `APETORP1`, 36 bytes).
+> The manifest records every struct's offset.
 >
-> **Exception: torpedo faults will read an optional text file**, `ape-torpedoes.ini` in the game
+> **Exception: torpedo faults reads an optional text file**, `ape-torpedoes.ini` in the game
 > folder. It holds individual fault rates for modders, and a trace and forced faults for testers. That
 > is dozens of numbers the patcher's window has no place for, and nobody should have to rebuild APE to
 > tune or test them. Player settings still live in the marked struct only: the patcher never
