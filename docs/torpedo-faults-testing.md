@@ -55,7 +55,8 @@ one repeats for all later shots.
   group is off.
 - A fault that can't happen to that torpedo type is refused, and the trace says so. An
   unknown name gives that shot no fault, and `ape_act.log` says so.
-- A shot the game itself refuses still uses up its entry.
+- A shot the game itself refuses still uses up its entry, and so does a `launch_failure`. An
+  order for a torpedo that is still blocked after one isn't a shot: it uses up nothing.
 
 | Fault | What it does |
 |---|---|
@@ -67,6 +68,8 @@ one repeats for all later shots.
 | `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
 | `premature` | Explodes on the way: after arming, and before 90% of the way to the target. Without a locked target within its range: before 60% of its range |
 | `dead_torpedo` | Leaves the tube and sinks |
+| `launch_failure` | The shot doesn't leave the tube, and nothing says so. That torpedo can't be fired for 2 to 5 minutes of game time; the other tubes work |
+| `stops_early` | T VII only: stops at 20 to 90% of its range and sinks |
 | `dud` | Doesn't explode when it hits |
 | `no_keel_explosion` | Its magnetic pistol doesn't notice a ship above it. It still explodes when it hits |
 
@@ -106,6 +109,11 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `dead_torpedo_late` | 3 | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
 | `dead_torpedo_t4` | 0.9 | T IV |
+| `launch_failure_early` | 1 *est.* | As for `circular_run_early` |
+| `launch_failure_late` | 1 *est.* | As for `circular_run_late` |
+| `launch_failure_homing` | 5.2 | T V, T XI |
+| `launch_failure_t4` | 5.2 | T IV |
+| `stops_early_t7` | 31 | T VII |
 | `dud_early_below_10` | 100 | Duds up to 31 May 1940, hitting at less than 10 degrees. 90 degrees is a square hit |
 | `dud_early_10_21` | 75 *est.* | 10 to 21 degrees |
 | `dud_early_21_50` | 33 *est.* | 21 to 50 degrees |
@@ -178,6 +186,13 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
   this type is left out. `off` means its group is switched off in APE.
 - **Rolls**: made in advance. They only show if the case arises, for instance a hit.
 - Then what happened, in seconds since the launch.
+
+After a `launch_failure` that torpedo is blocked for a while. Each order during that time only
+gets a note, between the blocks and with 0 as its shot in the table:
+
+```
+--- blocked: tube 1: order refused, this torpedo can't be fired for another 95 s of game time
+```
 
 ### `check: ok` and `MISMATCH`
 

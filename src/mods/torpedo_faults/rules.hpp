@@ -47,7 +47,9 @@ enum class LaunchFault {
   SurfaceRunner,
   TooDeep,
   Premature,
-  DeadTorpedo
+  DeadTorpedo,
+  LaunchFailure,
+  StopsEarly
 };
 
 // The name used in the trace and the text file; "none" for None.
@@ -88,6 +90,7 @@ struct ShotInputs {
   float speed_kn = 0;            // its speed setting
   bool magnetic = false;         // the pistol's setting; the alternative is impact
   Date date;
+  int time_of_day_s = 0;
   float wind_ms = 0;
   float latitude_deg = 0;        // north is positive
   bool target_locked = false;    // without, the time to the target means nothing
@@ -141,6 +144,9 @@ struct Plan {
   std::vector<LaunchChance> chances;
   double rolled = 0;
   bool forced = false;
+  // Above 0 = the order is refused, and the torpedo can't be fired for this many
+  // seconds of game time.
+  float blocked_s = 0;
   // Faults that were forced but can't happen to this type, by name.
   std::vector<std::string> not_possible;
 
@@ -282,6 +288,13 @@ std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
 
 // The result of a shot that the game itself refused with this answer.
 TraceRow refused_row(int shot, int answer);
+
+// The result of a shot that failed to launch.
+TraceRow launch_failure_row(int shot, float blocked_s);
+
+// An order for a torpedo that is still blocked, `left_s` seconds before the block ends.
+// It isn't a shot.
+TraceRow blocked_row(int tube, int left_s);
 
 struct Point {
   float x = 0, z = 0;  // metres
