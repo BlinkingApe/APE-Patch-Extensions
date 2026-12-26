@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1438,10 +1439,12 @@ TEST_CASE("the distance to a ship is measured from the line along its hull") {
 
 namespace {
 
-// Shot number `shot` with this fault forced, and one of its forms if named.
+// Shot number `shot` with these faults forced, joined by '+', and a form if named.
 tf::Plan forced_plan(const std::string& fault, int shot, TorpedoType type = TorpedoType::T2) {
   tf::Forced forced;
-  REQUIRE(tf::add_fault_named(fault, forced));
+  std::istringstream names(fault);
+  for (std::string name; std::getline(names, name, '+');)
+    REQUIRE(tf::add_fault_named(name, forced));
   return tf::order_shot(tf::kDefaultSettings, 21, shot, shot_of(type), &forced);
 }
 
@@ -1748,10 +1751,394 @@ TEST_CASE("premature: a hit before that is an ordinary hit") {
   CHECK(ok(t.end(8)));
 }
 
+TEST_CASE("the result names a fault only if it came about before the torpedo was gone") {
+  // All of these wait for a point in the run that lies beyond 40 m.
+  for (const char* fault : {"premature", "circular_run:later", "turns_back", "veers_off",
+                            "erratic_run"}) {
+    CAPTURE(fault);
+    Torpedo t(forced_plan(fault, 1));
+    CHECK(result_of(t.go(40).plan, t.run).name == "none");
+    const std::string name = std::string(fault).substr(0, std::string(fault).find(':'));
+    CHECK(result_of(t.go_to_range().plan, t.run).name == name);
+  }
+  // One that hits a ship before it would have stopped was sound until then.
+  Torpedo stops(forced_plan("stops_early", 1, TorpedoType::T7));
+  CHECK(result_of(stops.go(40).plan, stops.run).name == "none");
+  CHECK(result_of(stops.go_to_range().plan, stops.run).name == "stops_early");
+  for (const char* form : {"circle", "veer", "own_boat", "depth"}) {
+    CAPTURE(form);
+    Torpedo t(forced_plan(std::string("homing_failure:") + form, 1, TorpedoType::T5));
+    const bool at_once = std::string(form) == "depth";
+    CHECK(result_of(t.go(390).plan, t.run).name == (at_once ? "homing_failure" : "none"));
+    CHECK(result_of(t.go(450).plan, t.run).name == "homing_failure");
+  }
+  // These are there from the launch on.
+  for (const char* fault : {"too_deep", "surface_runner", "dead_torpedo"}) {
+    CAPTURE(fault);
+    Torpedo t(forced_plan(fault, 1));
+    CHECK(result_of(t.go(40).plan, t.run).name == fault);
+  }
+}
+
+TEST_CASE("the result of a premature that hits a ship first, and is a dud there") {
+  Torpedo t(forced_plan("premature+dud", 1));
+  t.go(260);
+  REQUIRE_FALSE(t.exploded);
+  t.hit(true);
+  CHECK(result_of(t.plan, t.run).name == "dud");
+}
+
 TEST_CASE("self-check: a premature that doesn't explode is not ok") {
   Torpedo t(forced_plan("premature", 1));
   t.obeys = false;
   CHECK(mismatch(t.go_to_range().end(3000), "was to explode"));
+}
+
+// -- the end of the run
+
+namespace {
+
+// Runs 1000 m without a hit. A premature is far more common than the end of the run, so
+// no Launch Fault: a plan for that comes from the tester.
+Torpedo ran_out(const tf::Plan& plan, bool set_to_magnetic = true) {
+  Torpedo t(plan);
+  t.plan.launch = LaunchFault::None;
+  t.dt_s = 0.1f;
+  t.t.range_m = 1000;
+  t.t.magnetic = set_to_magnetic;
+  t.go_to_range();
+  return t;
+}
+tf::Plan rolled_plan(const tf::ShotInputs& in, int shot = 1, const tf::Settings& s = tf::kDefaultSettings) {
+  return order(s, 5, shot, in);
+}
+std::string end_of_run_chance(TorpedoType type, tf::Date date, bool set_to_magnetic) {
+  const Torpedo t = ran_out(rolled_plan(magnetic(type, date)), set_to_magnetic);
+  return row_of(t.rows, "roll", "end_of_run").chance_pct;
+}
+
+}  // namespace
+
+TEST_CASE("end of run: its chance by type and by what the pistol counts as") {
+  const tf::Date in_use = {1940, 1, 1}, withdrawn = {1941, 1, 1}, late = {1943, 10, 1};
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat1,
+                                 TorpedoType::Fat2, TorpedoType::Lut1, TorpedoType::Lut2}) {
+    CAPTURE(tf::type_name(type));
+    CHECK(end_of_run_chance(type, in_use, true) == "10.00");
+    CHECK(end_of_run_chance(type, in_use, false) == "2.00");
+    CHECK(end_of_run_chance(type, withdrawn, true) == "2.00");
+  }
+  CHECK(end_of_run_chance(TorpedoType::T7, late, true) == "10.00");
+  CHECK(end_of_run_chance(TorpedoType::T7, late, false) == "2.00");
+  for (const bool set_to_magnetic : {true, false}) {
+    CHECK(end_of_run_chance(TorpedoType::T4, late, set_to_magnetic) == "2.00");
+    CHECK(end_of_run_chance(TorpedoType::T5, late, set_to_magnetic) == "50.00");
+    CHECK(end_of_run_chance(TorpedoType::T11, late, set_to_magnetic) == "50.00");
+  }
+}
+
+TEST_CASE("end of run: many torpedoes explode there as often as the chance says") {
+  int exploded = 0;
+  for (int shot = 1; shot <= 1000; ++shot) {
+    const Torpedo t = ran_out(rolled_plan(shot_of(TorpedoType::T5), shot));
+    exploded += t.exploded;
+    REQUIRE(ok(t.end(3000)));
+    REQUIRE(result_of(t.plan, t.run).name == (t.exploded ? "end_of_run" : "none"));
+  }
+  CHECK(exploded > 450);
+  CHECK(exploded < 550);
+}
+
+TEST_CASE("end of run: it explodes in the last metres, before the range is up") {
+  for (const float speed_kn : {30.0f, 44.0f}) {
+    Torpedo t(forced_plan("end_of_run", 1));
+    t.t.speed_kn = speed_kn;
+    t.go_to_range();
+    REQUIRE(t.exploded);
+    CHECK(t.t.run_m > 4990);
+    CHECK(t.t.run_m < 5000);
+    CHECK(ok(t.end(3000)));
+    const tf::TraceRow r = row_of(t.rows, "roll", "end_of_run");
+    CHECK(r.rolled == "forced");
+    CHECK(r.happened == "yes");
+  }
+}
+
+TEST_CASE("end of run: none for a torpedo that stopped early, sank, or failed on contact") {
+  Torpedo dead(forced_plan("dead_torpedo+end_of_run", 1));
+  CHECK_FALSE(dead.go_to_range().exploded);
+  CHECK(result_of(dead.plan, dead.run).name == "dead_torpedo");
+
+  for (const float range_m : {1000.0f, 5000.0f}) {
+    Torpedo stops(forced_plan("stops_early+end_of_run", 1, TorpedoType::T7));
+    stops.t.range_m = range_m;
+    CHECK_FALSE(stops.go_to_range().exploded);
+    CHECK(line_of(stops.rows, "end_of_run").empty());
+    CHECK(ok(stops.end(3000)));
+    CHECK(result_of(stops.plan, stops.run).name == "stops_early");
+  }
+
+  Torpedo cut(forced_plan("end_of_run", 1));  // whatever gave it a shorter range than its own
+  cut.go(400).t.range_m = 2000;
+  cut.run.check.expected.range_m = 2000;
+  CHECK_FALSE(cut.go_to_range().exploded);
+  CHECK(ok(cut.end(3000)));
+
+  for (const bool hard : {true, false}) {
+    Torpedo t(forced_plan("dud+end_of_run", 1));
+    t.go(400).hit(hard);
+    t.t.touched = false;
+    CHECK_FALSE(t.go_to_range().exploded);
+    CHECK(result_of(t.plan, t.run).name == "dud");
+  }
+}
+
+TEST_CASE("end of run: a circling or deep torpedo has one as well") {
+  Torpedo t(forced_plan("circular_run+end_of_run", 1));
+  CHECK(t.go_to_range().exploded);
+  CHECK(ok(t.end(3000)));
+  CHECK(result_of(t.plan, t.run).name == "circular_run+end_of_run");
+}
+
+TEST_CASE("end of run: the player's rate, the pistol group and 'Dud torpedoes' apply") {
+  tf::Settings s = tf::kDefaultSettings;
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1940, 1, 1});
+  s.multiplier = 3;
+  CHECK(row_of(ran_out(rolled_plan(in, 1, s)).rows, "roll", "end_of_run").chance_pct == "30.00");
+  s.pistol = 0;
+  CHECK(line_of(ran_out(rolled_plan(in, 1, s)).rows, "end_of_run").empty());
+  s = tf::kDefaultSettings;
+  in.dud_torpedoes_on = false;
+  CHECK(line_of(ran_out(rolled_plan(in, 1, s)).rows, "end_of_run").empty());
+}
+
+TEST_CASE("end of run: a shot forced without it gets none, and the pistol group doesn't matter") {
+  CHECK_FALSE(ran_out(forced_plan("none", 1, TorpedoType::T5)).exploded);
+  tf::Settings s = tf::kDefaultSettings;
+  s.pistol = 0;
+  tf::Forced forced;
+  REQUIRE(tf::add_fault_named("end_of_run", forced));
+  CHECK(ran_out(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T2), &forced)).exploded);
+}
+
+TEST_CASE("end of run: the roll's row says what the pistol counted as") {
+  const Torpedo t = ran_out(rolled_plan(magnetic(TorpedoType::T2, {1940, 1, 1})));
+  CHECK(row_of(t.rows, "roll", "end_of_run").detail.find(" m of run, counts as magnetic") !=
+        std::string::npos);
+  const Torpedo homing = ran_out(rolled_plan(shot_of(TorpedoType::T5)));
+  CHECK(row_of(homing.rows, "roll", "end_of_run").detail.find("counts as") == std::string::npos);
+}
+
+// -- a ship's wake
+
+namespace {
+
+// A T V beside one ship. The ship moves; the torpedo stays where it is put, seen from the
+// ship, so that a test can hold it in or out of the wake.
+struct Wake {
+  float speed_kn = 10, length_m = 100, heading_deg = 0;
+  float frame_s = 0.05f;  // the game moves ships once a frame, and torpedoes in short steps
+  bool uneven = false;    // not every frame takes as long
+  bool own_boat = false, armed = true;
+  float origin_jump_m = 0;  // the game moves its zero point this far now and then
+  float behind_m = 75, aside_m = 0;  // from the stern
+
+  tf::Plan plan = forced_plan("wake_explosion", 1, TorpedoType::T5);
+  tf::RunState run;
+  std::vector<tf::TraceRow> rows;
+  double t_s = 0, went_m = 0, origin_m = 2300000, next_frame_s = 0;
+  int frame = 0;
+  bool exploded = false;
+
+  Wake& go(double seconds) {
+    constexpr float kStep = 0.05f;
+    const float heading = heading_deg / 57.29578f;
+    const tf::Point ahead = {std::sin(heading), std::cos(heading)};
+    for (const double end = t_s + seconds; t_s < end && !exploded; t_s += kStep) {
+      if (t_s > next_frame_s - 1e-6) {
+        // Seen in the game: a long step, then a short one.
+        const double took_s = uneven && frame % 2 ? 0.38 * frame_s : frame_s;
+        next_frame_s += took_s;
+        went_m += speed_kn * 0.515 * took_s;
+        if (++frame % 5 == 0) origin_m += origin_jump_m;
+      }
+      tf::TorpedoState now = at(static_cast<float>(12.6 * t_s), 24.5f, 4);
+      now.range_m = 5700;
+      now.set_depth_m = 4;
+      now.armed = armed;
+      now.origin_x_m = now.origin_z_m = origin_m;
+      const float x = static_cast<float>(2300500 + ahead.x * went_m - origin_m);
+      const float z = static_cast<float>(2300500 + ahead.z * went_m - origin_m);
+      const float back = length_m / 2 + behind_m;
+      now.at = {x - back * ahead.x + aside_m * ahead.z, z - back * ahead.z - aside_m * ahead.x};
+      now.ships.push_back({{x, z}, ahead, length_m, &origin_m, own_boat});
+      const tf::StepResult r = tf::step(1, plan, run, now, kStep);
+      rows.insert(rows.end(), r.rows.begin(), r.rows.end());
+      exploded = written(r, tf::Field::ExplodeNow) == 1;
+    }
+    return *this;
+  }
+};
+bool explodes(Wake wake) { return wake.go(40).exploded; }
+
+}  // namespace
+
+TEST_CASE("wake: a strip 150 m long and 30 m wide that begins at the stern") {
+  const struct {
+    float behind_m, aside_m;
+    bool inside;
+  } places[] = {{1, 0, true},    {149, 0, true},   {75, 14, true},    {75, -14, true},
+                {149, 14, true}, {1, -14, true},   {-1, 0, false},    {151, 0, false},
+                {75, 16, false}, {75, -16, false}, {-175, 0, false}, {-60, 0, false}};
+  for (const auto& p : places)
+    for (const float heading : {0.0f, 90.0f, 215.0f})
+      for (const float length : {60.0f, 150.0f}) {
+        CAPTURE(p.behind_m);
+        CAPTURE(p.aside_m);
+        CAPTURE(heading);
+        Wake w;
+        w.behind_m = p.behind_m;
+        w.aside_m = p.aside_m;
+        w.heading_deg = heading;
+        w.length_m = length;
+        CHECK(explodes(w) == p.inside);
+      }
+}
+
+TEST_CASE("wake: only behind a ship making 4 knots or more, also under time compression") {
+  for (const float frame_s : {0.05f, 0.4f, 1.7f, 4.0f}) {
+    CAPTURE(frame_s);
+    for (const float speed_kn : {0.0f, 1.0f, 3.9f, 4.1f, 35.0f}) {
+      CAPTURE(speed_kn);
+      Wake w;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      CHECK(explodes(w) == (speed_kn > 4));
+    }
+  }
+}
+
+TEST_CASE("wake: the speed is right within 10% when the game's frames vary in length") {
+  for (const float frame_s : {0.2f, 0.5f, 1.0f})
+    for (const float speed_kn : {3.6f, 4.45f}) {
+      CAPTURE(frame_s);
+      CAPTURE(speed_kn);
+      Wake w;
+      w.uneven = true;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      CHECK(w.go(120).exploded == (speed_kn > 4));
+    }
+}
+
+TEST_CASE("wake: the game moving its zero point is no speed") {
+  for (const float frame_s : {0.05f, 0.4f, 1.7f})
+    for (const float speed_kn : {3.9f, 4.1f}) {
+      CAPTURE(frame_s);
+      Wake w;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      w.origin_jump_m = 50;
+      CHECK(explodes(w) == (speed_kn > 4));
+    }
+}
+
+TEST_CASE("wake: a ship that has stopped has none any more") {
+  Wake w;
+  w.behind_m = 200;
+  REQUIRE_FALSE(w.go(20).exploded);
+  w.speed_kn = 0;
+  w.go(60);
+  w.behind_m = 75;
+  CHECK_FALSE(w.go(20).exploded);
+}
+
+TEST_CASE("wake: not before the torpedo is armed, and never the own boat's") {
+  Wake w;
+  w.armed = false;
+  CHECK_FALSE(w.go(40).exploded);
+  CHECK(line_of(w.rows, "wake_explosion").empty());
+  w.armed = true;
+  CHECK(w.go(1).exploded);
+  Wake own;
+  own.own_boat = true;
+  CHECK_FALSE(own.go(40).exploded);
+}
+
+TEST_CASE("wake: 20% on entering the first one, and no second roll") {
+  int exploded = 0;
+  for (int shot = 1; shot <= 1000; ++shot) {
+    Wake w;
+    w.plan = rolled_plan(shot_of(TorpedoType::T5), shot);
+    w.plan.launch = LaunchFault::None;
+    w.go(15);
+    if (!w.exploded) {
+      w.behind_m = 300;
+      w.go(1);
+      w.behind_m = 75;
+      w.go(1);
+    }
+    exploded += w.exploded;
+    int rolls = 0;
+    for (const tf::TraceRow& r : w.rows) rolls += r.name == "wake_explosion";
+    REQUIRE(rolls == 1);
+    REQUIRE(row_of(w.rows, "roll", "wake_explosion").chance_pct == "20.00");
+    REQUIRE(result_of(w.plan, w.run).name == (w.exploded ? "wake_explosion" : "none"));
+  }
+  CHECK(exploded > 160);
+  CHECK(exploded < 240);
+}
+
+TEST_CASE("wake: only a T V or a T XI, and the pistol group and 'Dud torpedoes' apply") {
+  for (const TorpedoType type :
+       {TorpedoType::T1, TorpedoType::Fat1, TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat2,
+        TorpedoType::T4, TorpedoType::T5, TorpedoType::Lut1, TorpedoType::Lut2, TorpedoType::T11,
+        TorpedoType::T7}) {
+    CAPTURE(tf::type_name(type));
+    const bool can = type == TorpedoType::T5 || type == TorpedoType::T11;
+    Wake w;
+    w.plan = forced_plan("wake_explosion", 1, type);
+    CHECK(w.go(15).exploded == can);
+    CHECK(w.plan.not_possible.size() == (can ? 0 : 1));
+  }
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 3;
+  Wake more;
+  more.plan = rolled_plan(shot_of(TorpedoType::T11), 1, s);
+  more.plan.launch = LaunchFault::None;
+  CHECK(row_of(more.go(15).rows, "roll", "wake_explosion").chance_pct == "60.00");
+  s.pistol = 0;
+  Wake off;
+  off.plan = rolled_plan(shot_of(TorpedoType::T5), 1, s);
+  CHECK(line_of(off.go(15).rows, "wake_explosion").empty());
+  tf::ShotInputs in = shot_of(TorpedoType::T5);
+  in.dud_torpedoes_on = false;
+  off = Wake();
+  off.plan = rolled_plan(in);
+  CHECK(line_of(off.go(15).rows, "wake_explosion").empty());
+}
+
+TEST_CASE("wake: the trace says behind what, and the self-check agrees") {
+  Wake w;
+  w.go(20);
+  REQUIRE(w.exploded);
+  const tf::TraceRow r = row_of(w.rows, "roll", "wake_explosion");
+  CHECK(r.rolled == "forced");
+  CHECK(r.happened == "yes");
+  CHECK(r.detail.find("75 m behind a ship making 10.0 kn, at ") == 0);
+  tf::Ending end;
+  end.nearest_ship_m = 75;
+  const tf::TraceRow result = tf::end_rows(1, w.plan, w.run, end).back();
+  CHECK(result.name == "wake_explosion");
+  CHECK(ok(result.detail));
+}
+
+TEST_CASE("wake: the game's side is asked for ships only while they matter") {
+  Wake w;
+  CHECK(tf::needs_ships(w.plan, w.run));
+  w.go(20);
+  CHECK_FALSE(tf::needs_ships(w.plan, w.run));
+  CHECK_FALSE(tf::needs_ships(forced_plan("none", 1, TorpedoType::T2), tf::RunState()));
 }
 
 TEST_CASE("turns back and veers off: one turn at 100 to 1500 m, to either side, then straight on") {
@@ -2917,6 +3304,31 @@ TEST_CASE("the keys of the magnetic pistol") {
     CHECK(chance_of(plan, LaunchFault::Premature) == e.premature);
     CHECK(plan.keel_pct.value_or(0) == e.keel);
   }
+}
+
+TEST_CASE("the end of run keys each change their own chance") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\nend_of_run_homing=11\nend_of_run_magnetic=12\nend_of_run_impact=13\n");
+  CHECK(p.notes.empty());
+  const auto pct = [&](TorpedoType type, bool set_to_magnetic) {
+    const Torpedo t = ran_out(tf::order_shot(tf::kDefaultSettings, 1, 1,
+                                             magnetic(type, {1940, 1, 1}), nullptr,
+                                             p.options.rates), set_to_magnetic);
+    return row_of(t.rows, "roll", "end_of_run").chance_pct;
+  };
+  CHECK(pct(TorpedoType::T5, true) == "11.00");
+  CHECK(pct(TorpedoType::T2, true) == "12.00");
+  CHECK(pct(TorpedoType::T2, false) == "13.00");
+}
+
+TEST_CASE("the wake explosion's key") {
+  const tf::ParsedText p = tf::parse_text_file("[Rates]\nwake_explosion=35\n");
+  CHECK(p.notes.empty());
+  Wake w;
+  w.plan = tf::order_shot(tf::kDefaultSettings, 1, 1, shot_of(TorpedoType::T5), nullptr,
+                          p.options.rates);
+  w.plan.launch = LaunchFault::None;
+  CHECK(row_of(w.go(15).rows, "roll", "wake_explosion").chance_pct == "35.00");
 }
 
 TEST_CASE("a dud chance can't rise with the angle: it is held to the one before") {

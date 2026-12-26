@@ -72,6 +72,8 @@ one repeats for all later shots.
 | `launch_failure` | The shot doesn't leave the tube, and nothing says so. That torpedo can't be fired for 2 to 5 minutes of game time; the other tubes work |
 | `stops_early` | T VII only: stops at 20 to 90% of its range and sinks |
 | `dud` | Doesn't explode when it hits |
+| `end_of_run` | Explodes when its range is up. Needs a torpedo that gets there: not one that hits, stops early or sinks |
+| `wake_explosion` | T V, T XI only: explodes in the wake of a ship, up to 150 m behind the stern and 15 m to either side. The ship must make 4 knots, and the torpedo must be armed |
 | `no_keel_explosion` | Its magnetic pistol doesn't notice a ship above it. It still explodes when it hits |
 
 A `premature` needs the pistol set to magnetic, except on a T V or T XI. Set to impact, the
@@ -126,6 +128,10 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `dud_late_above_10` | 0.5 | Above 10 degrees |
 | `no_keel_explosion_early` | 7 *est.* | As for `circular_run_early`, set to magnetic |
 | `no_keel_explosion_late` | 2 *est.* | The same from 1 June 1940 |
+| `wake_explosion` | 20 | T V, T XI, once, in the first wake it enters |
+| `end_of_run_homing` | 50 | T V, T XI that reach the end of their range |
+| `end_of_run_magnetic` | 10 *est.* | The others, set to magnetic, unless that is withdrawn |
+| `end_of_run_impact` | 2 *est.* | The others set to impact, those with a withdrawn magnetic pistol, and the T IV |
 
 The first three surface runner chances are doubled for a torpedo set shallower than 3 m, or
 shallower than 4 m with wind above 10 m/s, but not for the T VII. Such a chance is held to
@@ -188,7 +194,10 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
 - **Launch**: one roll, and the share of it that each fault has. A fault that can't happen to
   this type is left out. `off` means its group is switched off in APE.
 - **Rolls**: made in advance. They only show if the case arises, for instance a hit.
-- Then what happened, in seconds since the launch.
+- Then what happened, in seconds since the launch. `end_of_run` and `wake_explosion` are rolled
+  only when the torpedo gets that far, so their chance and roll stand here. No line: it never did.
+- **RESULT**: the faults that came about, and how the torpedo ended. A planned premature that hit
+  a ship first isn't named.
 
 After a `launch_failure` that torpedo is blocked for a while. Each order during that time only
 gets a note, between the blocks and with 0 as its shot in the table:

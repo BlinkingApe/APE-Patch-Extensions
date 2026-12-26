@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -84,9 +85,9 @@ constexpr Address kGameMode = 0x59854;
 constexpr Address kShips = 0x44980;
 constexpr Address kNextLink = 0x04;
 constexpr Address kLinkShip = 0x0C;
-constexpr Address kShipPosition = 0xB0;  // x, height, z in metres
 constexpr Address kShipAheadX = 0x94;    // the direction it points in
 constexpr Address kShipAheadZ = 0xAC;
+constexpr Address kShipPosition = 0xB0;  // x, height, z in metres
 constexpr Address kShipLength = 0x188;
 
 // The torpedo. From its first step on, a distance is in units of 10 m.
@@ -167,6 +168,11 @@ constexpr FieldUse kFieldUses[] = {
     {"the pistol's dud angles",
      "83 C1 04 8D 9B 00 00 00 00 D8 11 DF E0 F6 C4 41 7B 0D 46 83 C1 08 83 FE 04"},
     {"the pistol's dud chances", "8B 4C 24 10 D8 5C F1 08"},
+    {"the ships in their list", "8B 75 0C 8B 06 68 97 99 D9 2D"},
+    {"the next ship in the list", "8B 6D 04 85 ED 0F 85 26 FE FF FF D9 44 24 10"},
+    {"a ship's length", "D9 86 88 01 00 00 8B 7B 2C"},
+    {"a ship's position and direction, x", "D8 8E 94 00 00 00 D8 AE B0 00 00 00"},
+    {"a ship's position and direction, z", "D8 8E AC 00 00 00 D8 AE B8 00 00 00"},
 };
 // sh3sim.act doesn't use the world's hour, minute and second; sh3.exe copies all three.
 constexpr FieldUse kClockUse = {
@@ -174,6 +180,10 @@ constexpr FieldUse kClockUse = {
     "66 8B 82 34 08 00 00 66 89 41 2C 8B 15 ?? ?? ?? ?? 8B 82 D8 00 00 00 "
     "66 8B 90 36 08 00 00 66 89 51 2E A1 ?? ?? ?? ?? 8B 90 D8 00 00 00 "
     "66 8B 82 38 08 00 00 66 89 41 30"};
+
+// The same for the list of ships: here the instruction holds the address itself.
+constexpr char kShipsCode[] = "8B 2D ?? ?? ?? ?? 85 ED C7 44 24 24 CD CC CC 3D";
+constexpr Address kShipsCodeAddress = 2;
 
 // What the fire function's owner leads to.
 constexpr Address kTubeSystem = 0x494;
@@ -483,6 +493,48 @@ void apply(void* torpedo, const Write& w) {
   }
 }
 
+// The ships within `within_m` of a torpedo, the player's own boat included.
+std::vector<Ship> ships_near(void* torpedo, float within_m) {
+  std::vector<Ship> near_ones;
+  Address scene = 0, world = 0, player_object = 0, link = 0;
+  float x, z;
+  if (!read(reinterpret_cast<Address>(torpedo) + kSceneObject, scene) ||
+      !read(scene + kSceneX, x) || !read(scene + kSceneZ, z) ||
+      !read(reinterpret_cast<Address>(torpedo) + kWorld, world) ||
+      !read(world + kPlayerObject, player_object) || !read(g_state->sim + kShips, link))
+    return near_ones;
+  const Point from = {x * kMetresPerUnit, z * kMetresPerUnit};
+  constexpr int kMostShips = 1000;  // in case the list never ends
+  for (int i = 0; link && i < kMostShips; ++i) {
+    Ship s;
+    Address ship = 0, object = 0;
+    float position[3];
+    if (read(link + kLinkShip, ship) && read(ship + kShipPosition, position) &&
+        std::hypot(position[0] - from.x, position[2] - from.z) <= within_m &&
+        read(ship + kShipAheadX, s.ahead.x) && read(ship + kShipAheadZ, s.ahead.z) &&
+        read(ship + kShipLength, s.length_m) && read(ship + kBoatObject, object)) {
+      s.centre = {position[0], position[2]};
+      s.id = reinterpret_cast<const void*>(ship);
+      s.own_boat = object == player_object;
+      near_ones.push_back(s);
+    }
+    if (!read(link + kNextLink, link)) break;
+  }
+  return near_ones;
+}
+
+void read_surroundings(void* torpedo, TorpedoState& now) {
+  Address world = 0, world_scene = 0, origin = 0;
+  float origin_x, origin_z;
+  if (!read(reinterpret_cast<Address>(torpedo) + kWorld, world) ||
+      !read(world + kScene, world_scene) || !read(world_scene + kSceneOrigin, origin) ||
+      !read(origin + kSceneX, origin_x) || !read(origin + kSceneZ, origin_z))
+    return;
+  now.origin_x_m = static_cast<double>(origin_x) * kMetresPerUnit;
+  now.origin_z_m = static_cast<double>(origin_z) * kMetresPerUnit;
+  now.ships = ships_near(torpedo, kShipsWithinM);
+}
+
 // The player's boat. Read with care, because the torpedo can outlive it.
 std::optional<Point> own_boat(void* torpedo) {
   Address player_object;
@@ -544,6 +596,7 @@ void on_step(void* torpedo, float dt) {
     // Outside the steering, the game changes a running torpedo's course only when it
     // hits something without exploding: it turns along the surface.
     now.touched = shot->course && *shot->course != field<float>(torpedo, kCourse);
+    if (needs_ships(shot->plan, shot->run)) read_surroundings(torpedo, now);
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
     trace_events(*shot, r.rows);
@@ -553,27 +606,17 @@ void on_step(void* torpedo, float dt) {
 
 // From a torpedo to the nearest ship's hull; the player's own boat is one of them.
 float nearest_ship_m(void* torpedo) {
-  float nearest = std::numeric_limits<float>::infinity();
-  Address scene = 0, link = 0, ship = 0;
+  constexpr float kAnywhere = std::numeric_limits<float>::infinity();
+  float nearest = kAnywhere;
+  Address scene = 0;
   Point from;
   if (!read(reinterpret_cast<Address>(torpedo) + kSceneObject, scene) ||
-      !read(scene + kSceneX, from.x) || !read(scene + kSceneZ, from.z) ||
-      !read(g_state->sim + kShips, link))
+      !read(scene + kSceneX, from.x) || !read(scene + kSceneZ, from.z))
     return nearest;
   from.x *= kMetresPerUnit;
   from.z *= kMetresPerUnit;
-  constexpr int kMostShips = 1000;  // in case the list never ends
-  for (int i = 0; link && i < kMostShips; ++i) {
-    Ship s;
-    float position[3];
-    if (read(link + kLinkShip, ship) && read(ship + kShipPosition, position) &&
-        read(ship + kShipAheadX, s.ahead.x) && read(ship + kShipAheadZ, s.ahead.z) &&
-        read(ship + kShipLength, s.length_m)) {
-      s.centre = {position[0], position[2]};
-      nearest = (std::min)(nearest, distance_to_hull_m(from, s));
-    }
-    if (!read(link + kNextLink, link)) break;
-  }
+  for (const Ship& s : ships_near(torpedo, kAnywhere))
+    nearest = (std::min)(nearest, distance_to_hull_m(from, s));
   return nearest;
 }
 
@@ -688,6 +731,15 @@ std::vector<std::string> check_sites(Address sim, Address sim_size, std::vector<
       std::memcmp(lock, kLockedTargetCodeBytes, sizeof lock) != 0)
     wrong.push_back(text("the code that reads the locked target, sh3.exe 0x%X, isn't the known one",
                          kLockedTargetCode));
+
+  const char* why_not = nullptr;
+  Address ships = 0;
+  const std::uint8_t* const at =
+      find_in_code(reinterpret_cast<HMODULE>(sim), kShipsCode, &why_not);
+  if (!at || !read(reinterpret_cast<Address>(at) + kShipsCodeAddress, ships) ||
+      ships != sim + kShips)
+    wrong.push_back(text("sh3sim.act's code for the list of ships: %s",
+                         why_not ? why_not : "the list is somewhere else"));
 
   for (const FieldUse& use : kFieldUses) {
     const char* why = nullptr;

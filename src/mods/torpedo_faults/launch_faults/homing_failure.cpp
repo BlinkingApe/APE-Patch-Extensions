@@ -63,7 +63,9 @@ void begin_wrong_course(Moment& m) {
 void step(Moment& m) {
   constexpr float kHomingFromM = 400;  // where the game's homing begins
   if (m.plan.form == kDepth) {
-    if (m.first) go_wrong_depth(m);
+    if (!m.first) return;
+    m.run.fault_begun = true;
+    go_wrong_depth(m);
   } else if (!m.run.fault_begun) {
     if (m.now.run_m < kHomingFromM) return;
     m.run.fault_begun = true;
@@ -76,7 +78,8 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kHomingFailure = {
-    LaunchFault::HomingFailure, "homing_failure", &Settings::course, chance, step, kForms};
+    LaunchFault::HomingFailure, "homing_failure", &Settings::course, chance, step, kForms,
+    true};
 
 }  // namespace torpedo_faults
 }  // namespace ape

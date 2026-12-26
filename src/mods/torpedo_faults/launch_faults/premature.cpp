@@ -23,7 +23,6 @@ std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
 
 // Where it explodes: somewhere between arming and shortly before the target.
 void settle_where(Moment& m) {
-  constexpr float kMetresPerSecondPerKnot = 0.515f;  // the game's own
   const float arming = m.now.arming_m, range = m.now.range_m;
   const float target = m.now.to_target_s * m.now.speed_kn * kMetresPerSecondPerKnot;
   const char* const unusable = !m.plan.target_locked ? "no target locked"
@@ -61,7 +60,7 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kPremature = {
-    LaunchFault::Premature, "premature", &Settings::pistol, chance, step, {}};
+    LaunchFault::Premature, "premature", &Settings::pistol, chance, step, {}, true};
 
 }  // namespace torpedo_faults
 }  // namespace ape

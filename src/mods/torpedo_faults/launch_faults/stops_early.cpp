@@ -14,7 +14,12 @@ std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
 }
 
 void step(Moment& m) {
-  if (!m.first) return;
+  if (!m.first) {
+    // Until these last metres it is a sound torpedo, and can still hit something.
+    constexpr float kLastMetres = 5;
+    if (m.now.run_m + kLastMetres >= m.run.check.expected.range_m) m.run.fault_begun = true;
+    return;
+  }
   const float range_m = m.now.range_m * rolled_between(m.plan, "stops_early part", 0.2f, 0.9f);
   // The game stops the motor there.
   m.write(Field::RangeM, range_m);
@@ -25,7 +30,8 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kStopsEarly = {
-    LaunchFault::StopsEarly, "stops_early", &Settings::propulsion, chance, step, {}};
+    LaunchFault::StopsEarly, "stops_early", &Settings::propulsion, chance, step, {},
+    true};
 
 }  // namespace torpedo_faults
 }  // namespace ape
