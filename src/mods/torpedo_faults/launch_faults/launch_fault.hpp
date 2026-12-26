@@ -91,6 +91,8 @@ extern const LaunchFaultRule kSurfaceRunner;
 extern const LaunchFaultRule kTooDeep;
 extern const LaunchFaultRule kPremature;
 extern const LaunchFaultRule kDeadTorpedo;
+extern const LaunchFaultRule kLaunchFailure;
+extern const LaunchFaultRule kStopsEarly;
 
 // A chance after the player's settings: every chance goes through here with its fault's
 // group, so the rate and the groups hold for all of them.

@@ -52,6 +52,13 @@ struct Rates {
   double dead_torpedo_homing = 0.9;
   double dead_torpedo_t4 = 0.9;
 
+  double launch_failure_early = 1;  // est.
+  double launch_failure_late = 1;  // est.
+  double launch_failure_homing = 5.2;
+  double launch_failure_t4 = 5.2;
+
+  double stops_early_t7 = 31;
+
   // By the impact angle in degrees; 90 is a square hit.
   double dud_early_below_10 = 100;
   double dud_early_10_21 = 75;  // est.
@@ -102,6 +109,11 @@ constexpr RateKey kRateKeys[] = {
     {"dead_torpedo_late", &Rates::dead_torpedo_late},
     {"dead_torpedo_homing", &Rates::dead_torpedo_homing},
     {"dead_torpedo_t4", &Rates::dead_torpedo_t4},
+    {"launch_failure_early", &Rates::launch_failure_early},
+    {"launch_failure_late", &Rates::launch_failure_late},
+    {"launch_failure_homing", &Rates::launch_failure_homing},
+    {"launch_failure_t4", &Rates::launch_failure_t4},
+    {"stops_early_t7", &Rates::stops_early_t7},
     {"dud_early_below_10", &Rates::dud_early_below_10},
     {"dud_early_10_21", &Rates::dud_early_10_21},
     {"dud_early_21_50", &Rates::dud_early_21_50},

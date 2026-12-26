@@ -28,7 +28,7 @@ bool early(const Date& d) {
 // The Launch Faults, in the order their shares of the roll are laid out.
 constexpr const LaunchFaultRule* kLaunchFaults[] = {
     &kCircularRun, &kTurnsBack, &kVeersOff, &kErraticRun, &kSurfaceRunner, &kTooDeep,
-    &kPremature, &kDeadTorpedo,
+    &kPremature, &kDeadTorpedo, &kLaunchFailure, &kStopsEarly,
 };
 
 const LaunchFaultRule* rule_of(LaunchFault fault) {
@@ -315,6 +315,8 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
                     ? forced->form
                     : form_at(r->forms, roll_pct(seed, shot, purpose.c_str()));
   }
+  if (plan.launch == LaunchFault::LaunchFailure)
+    plan.blocked_s = rolled_between(plan, "launch_failure block", 120, 300);
   order_depth_error(settings, in, plan);
   return plan;
 }
@@ -503,6 +505,23 @@ std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
 TraceRow refused_row(int shot, int answer) {
   TraceRow r = result_row(shot, 0);
   r.detail = text("refused by the game, answer %d", answer) + verdict("");
+  return r;
+}
+
+TraceRow launch_failure_row(int shot, float blocked_s) {
+  TraceRow r = result_row(shot, 0);
+  r.name = kLaunchFailure.name;
+  r.detail = text("refused, and this torpedo can't be fired for %.0f s of game time", blocked_s) +
+             verdict("");
+  return r;
+}
+
+TraceRow blocked_row(int tube, int left_s) {
+  TraceRow r;
+  r.kind = "note";
+  r.name = "blocked";
+  r.detail = text("tube %d: order refused, this torpedo can't be fired for another %d s of game "
+                  "time", tube, left_s);
   return r;
 }
 

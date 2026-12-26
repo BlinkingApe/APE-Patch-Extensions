@@ -22,6 +22,7 @@
 #include "mods/torpedo_faults/shot_table.hpp"
 #include "mods/torpedo_faults/text_file.hpp"
 #include "mods/torpedo_faults/trace.hpp"
+#include "mods/torpedo_faults/tube_blocks.hpp"
 
 namespace tf = ape::torpedo_faults;
 using tf::LaunchFault;
@@ -172,7 +173,9 @@ TEST_CASE("the player's rate and the propulsion group apply to a dead torpedo") 
   s.multiplier = 3.0f;
   CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == doctest::Approx(9));
   s.multiplier = 100.0f;
-  CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 100);
+  tf::Rates only_dead;  // the propulsion group's other fault would halve its share
+  only_dead.launch_failure_late = 0;
+  CHECK(dead_chance(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T2), nullptr, only_dead)) == 100);
   s.propulsion = 0;
   CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 0);
   CHECK(dead_pct(s, shot_of(TorpedoType::T2)) == 0);
@@ -189,10 +192,13 @@ TEST_CASE("the launch faults lie in the order of the PRD's table") {
          std::vector<LaunchFault>{LaunchFault::CircularRun, LaunchFault::TurnsBack,
                                   LaunchFault::VeersOff, LaunchFault::ErraticRun,
                                   LaunchFault::SurfaceRunner, LaunchFault::TooDeep,
-                                  LaunchFault::Premature, LaunchFault::DeadTorpedo}));
+                                  LaunchFault::Premature, LaunchFault::DeadTorpedo,
+                                  LaunchFault::LaunchFailure}));
   CHECK((faults(TorpedoType::T5) ==
          std::vector<LaunchFault>{LaunchFault::SurfaceRunner, LaunchFault::Premature,
-                                  LaunchFault::DeadTorpedo}));
+                                  LaunchFault::DeadTorpedo, LaunchFault::LaunchFailure}));
+  REQUIRE(faults(TorpedoType::T7).size() == 9);
+  CHECK(faults(TorpedoType::T7).back() == LaunchFault::StopsEarly);
 }
 
 TEST_CASE("launch chances that add up to more than 100% shrink in proportion") {
@@ -327,6 +333,70 @@ TEST_CASE("a forced fault ignores its chance and its group") {
   s.multiplier = 100.0f;
   const tf::Forced none;
   CHECK(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T5), &none).launch == LaunchFault::None);
+}
+
+// -- failure to launch, and stopping early -----------------------------------
+
+TEST_CASE("failure to launch and stopping early: their chance for each type and period") {
+  const tf::Date last_early = {1940, 5, 31}, first_late = {1940, 6, 1};
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double launch_failure, stops_early;  // -1 = can't happen
+  } expected[] = {
+      {TorpedoType::T1, last_early, 1, -1},    {TorpedoType::T1, first_late, 1, -1},
+      {TorpedoType::T2, last_early, 1, -1},    {TorpedoType::T3, first_late, 1, -1},
+      {TorpedoType::Fat1, first_late, 1, -1},  {TorpedoType::Fat2, first_late, 1, -1},
+      {TorpedoType::Lut1, first_late, 1, -1},  {TorpedoType::Lut2, first_late, 1, -1},
+      {TorpedoType::T4, first_late, 5.2, -1},  {TorpedoType::T5, first_late, 5.2, -1},
+      {TorpedoType::T11, first_late, 5.2, -1}, {TorpedoType::T7, last_early, 1, 31},
+      {TorpedoType::T7, first_late, 1, 31},
+  };
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    tf::Settings s = tf::kDefaultSettings;
+    const tf::Plan plan = order(s, 1, 1, in);
+    CHECK(chance_of(plan, LaunchFault::LaunchFailure) == doctest::Approx(e.launch_failure));
+    CHECK(chance_of(plan, LaunchFault::StopsEarly) == doctest::Approx(e.stops_early));
+    s.propulsion = 0;
+    const tf::Plan off = order(s, 1, 1, in);
+    CHECK(share_of(off, LaunchFault::LaunchFailure)->off);
+    CHECK((e.stops_early < 0 || share_of(off, LaunchFault::StopsEarly)->off));
+  }
+}
+
+TEST_CASE("G7a and G7e: the launch faults add up to the PRD's totals, too deep left out") {
+  const auto total = [](TorpedoType type, tf::Date date, bool magnetic) {
+    tf::ShotInputs in = shot_of(type);
+    in.date = date;
+    in.magnetic = magnetic;
+    in.set_depth_m = 5;
+    double sum = 0;
+    for (const tf::LaunchChance& c : order(tf::kDefaultSettings, 1, 1, in).chances)
+      if (c.fault != LaunchFault::TooDeep) sum += c.pct;
+    return sum;
+  };
+  const tf::Date early = {1940, 5, 15}, late = {1941, 6, 15};
+  CHECK(total(TorpedoType::T1, early, false) == doctest::Approx(18));
+  CHECK(total(TorpedoType::T1, early, true) == doctest::Approx(28));
+  CHECK(total(TorpedoType::T2, early, false) == doctest::Approx(14));
+  CHECK(total(TorpedoType::T2, early, true) == doctest::Approx(24));
+  CHECK(total(TorpedoType::T1, late, false) == doctest::Approx(13));
+  CHECK(total(TorpedoType::T2, late, false) == doctest::Approx(13));
+}
+
+TEST_CASE("many shots fail to launch or stop early as often as their chances say") {
+  const auto pct = [](TorpedoType type, LaunchFault fault) {
+    const int shots = 40000;
+    int n = 0;
+    for (int i = 1; i <= shots; ++i)
+      n += order(tf::kDefaultSettings, 3, i, shot_of(type)).launch == fault;
+    return 100.0 * n / shots;
+  };
+  CHECK(pct(TorpedoType::T5, LaunchFault::LaunchFailure) == doctest::Approx(5.2).epsilon(0.06));
+  CHECK(pct(TorpedoType::T7, LaunchFault::StopsEarly) == doctest::Approx(31).epsilon(0.03));
 }
 
 // -- circular runs, turning back, veering off and erratic runs ---------------
@@ -1385,6 +1455,40 @@ struct Spread {
 
 }  // namespace
 
+TEST_CASE("a T VII that stops early does so at 20 to 90% of its range") {
+  Spread parts;
+  for (int shot = 1; shot <= 2000; ++shot) {
+    const tf::Plan plan = forced_plan("stops_early", shot, TorpedoType::T7);
+    tf::RunState run;
+    tf::TorpedoState start = at(0, 45, 4);
+    start.range_m = 8000;
+    parts.add(written(tf::step(shot, plan, run, start, 0.05f), tf::Field::RangeM) / 8000);
+  }
+  CHECK(parts.covers(0.2, 0.9));
+}
+
+TEST_CASE("self-check: stopping early is ok, running on to the full range is not") {
+  const tf::Plan plan = forced_plan("stops_early", 1, TorpedoType::T7);
+  Torpedo stops(plan);
+  stops.t.range_m = 8000;
+  CHECK(ok(stops.go_to_range().end(9000)));
+  CHECK(stops.t.run_m < 0.92f * 8000);
+  Torpedo runs_on(plan);
+  runs_on.obeys = false;
+  runs_on.dt_s = 0.25f;
+  CHECK(mismatch(runs_on.go_to_range().end(9000), "still running after"));
+}
+
+TEST_CASE("stopping early: the trace says where; other types can't be made to") {
+  Torpedo t(forced_plan("stops_early", 1, TorpedoType::T7));
+  t.one_step();
+  const std::string detail = row_of(t.rows, "did", "stops_early").detail;
+  CHECK(detail == tf::text("range cut from 5000 to %.0f m", t.t.range_m));
+  const tf::Plan t5 = forced_plan("stops_early", 1, TorpedoType::T5);
+  CHECK(t5.launch == LaunchFault::None);
+  CHECK(t5.not_possible == std::vector<std::string>{"stops_early"});
+}
+
 TEST_CASE("circular run: half start at 10 m, half at 50 to 500 m; to either side, radius 95 to 170 m") {
   int at_once = 0;
   Spread later, radius, side;
@@ -1644,6 +1748,10 @@ TEST_CASE("the result names a fault only if it came about before the torpedo was
     const std::string name = std::string(fault).substr(0, std::string(fault).find(':'));
     CHECK(result_of(t.go_to_range().plan, t.run).name == name);
   }
+  // One that hits a ship before it would have stopped was sound until then.
+  Torpedo stops(forced_plan("stops_early", 1, TorpedoType::T7));
+  CHECK(result_of(stops.go(40).plan, stops.run).name == "none");
+  CHECK(result_of(stops.go_to_range().plan, stops.run).name == "stops_early");
   // These are there from the launch on.
   for (const char* fault : {"too_deep", "surface_runner", "dead_torpedo"}) {
     CAPTURE(fault);
@@ -1740,6 +1848,15 @@ TEST_CASE("end of run: none for a torpedo that stopped early, sank, or failed on
   Torpedo dead(forced_plan("dead_torpedo+end_of_run", 1));
   CHECK_FALSE(dead.go_to_range().exploded);
   CHECK(result_of(dead.plan, dead.run).name == "dead_torpedo");
+
+  for (const float range_m : {1000.0f, 5000.0f}) {
+    Torpedo stops(forced_plan("stops_early+end_of_run", 1, TorpedoType::T7));
+    stops.t.range_m = range_m;
+    CHECK_FALSE(stops.go_to_range().exploded);
+    CHECK(line_of(stops.rows, "end_of_run").empty());
+    CHECK(ok(stops.end(3000)));
+    CHECK(result_of(stops.plan, stops.run).name == "stops_early");
+  }
 
   Torpedo cut(forced_plan("end_of_run", 1));  // whatever gave it a shorter range than its own
   cut.go(400).t.range_m = 2000;
@@ -2462,6 +2579,120 @@ TEST_CASE("the shots of a salvo share its number, and each has its own") {
   for (int i = 0; i < 4; ++i) CHECK(table.find(&t[i])->number == i + 1);
 }
 
+TEST_CASE("a salvo keeps its number when its first shots don't leave the tube") {
+  tf::Salvos salvos;
+  const bool salvo = true, single = false;
+  CHECK(salvos.begins(salvo, 0, 1, 1000));
+  salvos.refused();
+  CHECK_FALSE(salvos.begins(salvo, 0, 2, 1000));  // the game still counts 0 fired
+  salvos.refused();
+  CHECK_FALSE(salvos.begins(salvo, 0, 4, 1000));
+  CHECK_FALSE(salvos.begins(salvo, 1, 5, 1000));
+  // One after it in the same second, whose first tube comes later.
+  CHECK(salvos.begins(salvo, 0, 6, 1000));
+  salvos.refused();
+  // The tubes go in order, so an earlier one, or one a second later, is a new salvo.
+  CHECK(salvos.begins(salvo, 0, 6, 1000));
+  salvos.refused();
+  CHECK(salvos.begins(salvo, 0, 7, 1001));
+  salvos.refused();
+  CHECK(salvos.begins(single, 0, 8, 1001));
+  salvos.refused();
+  CHECK(salvos.begins(salvo, 0, 9, 1001));
+}
+
+// -- the block after a failure to launch -------------------------------------
+
+namespace {
+
+tf::ShotInputs ordered_at(tf::Date date, int hour, int minute, int second) {
+  tf::ShotInputs in;
+  in.date = date;
+  in.time_of_day_s = hour * 3600 + minute * 60 + second;
+  return in;
+}
+
+}  // namespace
+
+TEST_CASE("a failure to launch blocks its torpedo for 2 to 5 minutes; no other shot blocks") {
+  Spread seconds;
+  for (int shot = 1; shot <= 2000; ++shot) seconds.add(forced_plan("launch_failure", shot).blocked_s);
+  CHECK(seconds.covers(120, 300));
+  CHECK(forced_plan("none", 1).blocked_s == 0);
+  CHECK(forced_plan("dead_torpedo", 1).blocked_s == 0);
+}
+
+TEST_CASE("the block holds for its time and for its torpedo only") {
+  const int torpedo[2] = {};
+  tf::TubeBlocks blocks;
+  CHECK(blocks.left_s(&torpedo[0], 5000) == 0);
+  blocks.start(&torpedo[0], 5000, 180);
+  CHECK(blocks.left_s(&torpedo[0], 5000) == 180);
+  CHECK(blocks.left_s(&torpedo[0], 5179) == 1);
+  CHECK(blocks.left_s(&torpedo[1], 5000) == 0);
+  CHECK(blocks.left_s(&torpedo[0], 5180) == 0);
+  blocks.start(&torpedo[0], 6000, 120);  // and it can fail again
+  CHECK(blocks.left_s(&torpedo[0], 6100) == 20);
+  CHECK(blocks.left_s(&torpedo[0], 6120) == 0);
+}
+
+TEST_CASE("several torpedoes can be blocked at once, each for its own time") {
+  const int torpedo[2] = {};
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo[0], 1000, 120);
+  blocks.start(&torpedo[1], 1060, 300);
+  CHECK(blocks.left_s(&torpedo[0], 1100) == 20);
+  CHECK(blocks.left_s(&torpedo[1], 1100) == 260);
+  CHECK(blocks.left_s(&torpedo[0], 1200) == 0);
+  CHECK(blocks.left_s(&torpedo[1], 1200) == 160);
+}
+
+TEST_CASE("a torpedo's block goes with it, and one from another game doesn't count") {
+  const int torpedo = 0;
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo, 1000, 300);
+  blocks.drop(&torpedo);  // the next torpedo can have the same address
+  CHECK(blocks.left_s(&torpedo, 1001) == 0);
+  blocks.start(&torpedo, 1000, 300);
+  CHECK(blocks.left_s(&torpedo, 999) == 0);  // the clock went back: a save was loaded
+}
+
+TEST_CASE("the block follows the game's date and clock, across midnight, months and years") {
+  const struct {
+    tf::ShotInputs from, to;
+    std::int64_t seconds;
+  } spans[] = {
+      {ordered_at({1942, 6, 15}, 13, 0, 0), ordered_at({1942, 6, 15}, 13, 2, 5), 125},
+      {ordered_at({1942, 6, 15}, 23, 59, 0), ordered_at({1942, 6, 16}, 0, 1, 0), 120},
+      {ordered_at({1942, 4, 30}, 23, 59, 59), ordered_at({1942, 5, 1}, 0, 0, 0), 1},
+      {ordered_at({1939, 12, 31}, 23, 58, 0), ordered_at({1940, 1, 1}, 0, 1, 0), 180},
+      {ordered_at({1940, 2, 28}, 23, 59, 0), ordered_at({1940, 3, 1}, 0, 0, 0), 86460},
+      {ordered_at({1943, 2, 28}, 23, 59, 0), ordered_at({1943, 3, 1}, 0, 0, 0), 60},
+  };
+  for (const auto& s : spans) {
+    CAPTURE(s.from.date.day);
+    CHECK(tf::game_seconds(s.to) - tf::game_seconds(s.from) == s.seconds);
+  }
+  const int torpedo = 0;
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo, tf::game_seconds(ordered_at({1942, 6, 15}, 23, 58, 30)), 200);
+  CHECK(blocks.left_s(&torpedo, tf::game_seconds(ordered_at({1942, 6, 16}, 0, 0, 0))) == 110);
+  CHECK(blocks.left_s(&torpedo, tf::game_seconds(ordered_at({1942, 6, 16}, 0, 1, 50))) == 0);
+}
+
+TEST_CASE("after the block the torpedo gets a fresh roll") {
+  // Shot 1 fails to launch; the next order is shot 2, with rolls of its own.
+  tf::Settings s = tf::kDefaultSettings;
+  const tf::ShotInputs in = shot_of(TorpedoType::T5);
+  int failed = 0, again = 0;
+  for (std::uint32_t seed = 1; seed <= 20000; ++seed) {
+    if (order(s, seed, 1, in).launch != LaunchFault::LaunchFailure) continue;
+    ++failed;
+    again += order(s, seed, 2, in).launch == LaunchFault::LaunchFailure;
+  }
+  CHECK(100.0 * again / failed == doctest::Approx(5.2).epsilon(0.3));
+}
+
 // -- the text file -----------------------------------------------------------
 
 TEST_CASE("no text file: no trace, a random seed, nothing forced") {
@@ -2571,7 +2802,8 @@ TEST_CASE("the keys of the course faults and the erratic run") {
   const tf::ParsedText p = tf::parse_text_file(
       "[Rates]\ncircular_run_early=11\ncircular_run_late=12\nturns_back_early=13\n"
       "turns_back_late=14\nveers_off_early=15\nveers_off_late=16\nerratic_run_early_g7a=17\n"
-      "erratic_run_early_g7e=18\nerratic_run_late=19\n");
+      "erratic_run_early_g7e=18\nerratic_run_late=19\n"
+      "stops_early_t7=0\n");  // or the T VII's chances would pass 100% and shrink
   CHECK(p.notes.empty());
   const struct {
     TorpedoType type;
@@ -2591,6 +2823,29 @@ TEST_CASE("the keys of the course faults and the erratic run") {
     CHECK(chance_of(plan, LaunchFault::TurnsBack) == e.turns_back);
     CHECK(chance_of(plan, LaunchFault::VeersOff) == e.veers_off);
     CHECK(chance_of(plan, LaunchFault::ErraticRun) == e.erratic);
+  }
+}
+
+TEST_CASE("the keys of a failure to launch and of stopping early") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\nlaunch_failure_early=11\nlaunch_failure_late=12\nlaunch_failure_homing=13\n"
+      "launch_failure_t4=14\nstops_early_t7=15\n");
+  CHECK(p.notes.empty());
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double launch_failure, stops_early;
+  } expected[] = {{TorpedoType::T1, kEarly, 11, -1}, {TorpedoType::T2, kLate, 12, -1},
+                  {TorpedoType::T7, kEarly, 12, 15}, {TorpedoType::T5, kLate, 13, -1},
+                  {TorpedoType::T11, kLate, 13, -1}, {TorpedoType::T4, kLate, 14, -1}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    const tf::Plan plan =
+        tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates);
+    CHECK(chance_of(plan, LaunchFault::LaunchFailure) == e.launch_failure);
+    CHECK(chance_of(plan, LaunchFault::StopsEarly) == e.stops_early);
   }
 }
 
@@ -2930,6 +3185,15 @@ TEST_CASE("report and table give the same result, a mismatch included") {
 TEST_CASE("a shot the game refuses ends there") {
   CHECK(tf::table_line(tf::refused_row(2, 9)) ==
         "2\t0.00\tresult\tnone\t\t\t\trefused by the game, answer 9 [check: ok]\n");
+}
+
+TEST_CASE("a failure to launch: the shot ends there, and an order during the block is only a note") {
+  CHECK(tf::table_line(tf::launch_failure_row(2, 183.4f)) ==
+        "2\t0.00\tresult\tlaunch_failure\t\t\t\trefused, and this torpedo can't be fired for 183 s "
+        "of game time [check: ok]\n");
+  CHECK(tf::table_line(tf::blocked_row(3, 95)) ==
+        "0\t0.00\tnote\tblocked\t\t\t\ttube 3: order refused, this torpedo can't be fired for "
+        "another 95 s of game time\n");
 }
 
 TEST_CASE("both files begin with the version, every setting, the text file's and the seed") {
