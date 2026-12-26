@@ -374,7 +374,7 @@
     "structs": [
       {
         "id": "depth-stress",
-        "offset": 389132,
+        "offset": 394764,
         "size": 40,
         "magic": "4150454450544831",
         "version": 2,
@@ -425,7 +425,7 @@
       },
       {
         "id": "feature-flags",
-        "offset": 389172,
+        "offset": 394804,
         "size": 20,
         "magic": "4150454645415431",
         "version": 1,
@@ -446,7 +446,7 @@
       },
       {
         "id": "torpedo-faults",
-        "offset": 389196,
+        "offset": 394828,
         "size": 36,
         "magic": "415045544f525031",
         "version": 1,

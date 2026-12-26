@@ -4,6 +4,7 @@
 #include "doctest.h"
 
 #include <clocale>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -34,6 +35,18 @@ tf::ShotInputs shot_of(TorpedoType type) {
 tf::Plan order(const tf::Settings& s, std::uint32_t seed, int shot, const tf::ShotInputs& in) {
   return tf::order_shot(s, seed, shot, in, nullptr);
 }
+
+// Its share of the roll, or null when it can't happen to this torpedo.
+const tf::LaunchChance* share_of(const tf::Plan& plan, LaunchFault fault) {
+  for (const tf::LaunchChance& c : plan.chances)
+    if (c.fault == fault) return &c;
+  return nullptr;
+}
+double chance_of(const tf::Plan& plan, LaunchFault fault) {
+  const tf::LaunchChance* const c = share_of(plan, fault);
+  return c ? c->pct : -1;
+}
+double dead_chance(const tf::Plan& plan) { return chance_of(plan, LaunchFault::DeadTorpedo); }
 
 // The share of many shots that get a dead torpedo, in percent.
 double dead_pct(const tf::Settings& s, const tf::ShotInputs& in) {
@@ -71,6 +84,13 @@ tf::TorpedoState at(float run_m, float speed_kn, float depth_m) {
   s.speed_kn = speed_kn;
   s.depth_m = depth_m;
   return s;
+}
+
+// The table's line for the row of that name; empty if there is none.
+std::string line_of(const std::vector<tf::TraceRow>& rows, const std::string& name) {
+  for (const tf::TraceRow& r : rows)
+    if (r.name == name) return tf::table_line(r);
+  return "";
 }
 
 // The shot's last row, for a torpedo that ended by itself, beside a ship.
@@ -125,9 +145,7 @@ TEST_CASE("dead torpedo: its chance for each torpedo type") {
   for (const auto& e : expected) {
     CAPTURE(static_cast<int>(e.type));
     const tf::Plan plan = order(tf::kDefaultSettings, 1, 1, shot_of(e.type));
-    REQUIRE(plan.chances.size() == 1);
-    CHECK(plan.chances[0].fault == LaunchFault::DeadTorpedo);
-    CHECK(plan.chances[0].pct == doctest::Approx(e.pct));
+    CHECK(dead_chance(plan) == doctest::Approx(e.pct));
   }
   for (const auto& e : {expected[0], expected[9]}) {
     CAPTURE(static_cast<int>(e.type));
@@ -137,12 +155,13 @@ TEST_CASE("dead torpedo: its chance for each torpedo type") {
 
 TEST_CASE("the player's rate and the propulsion group apply to a dead torpedo") {
   tf::Settings s = tf::kDefaultSettings;
+  s.course = s.depth = 0;  // so that the shares never add up to more than 100%
   s.multiplier = 3.0f;
-  CHECK(order(s, 1, 1, shot_of(TorpedoType::T2)).chances[0].pct == doctest::Approx(9));
+  CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == doctest::Approx(9));
   s.multiplier = 100.0f;
-  CHECK(order(s, 1, 1, shot_of(TorpedoType::T2)).chances[0].pct == 100);
+  CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 100);
   s.propulsion = 0;
-  CHECK(order(s, 1, 1, shot_of(TorpedoType::T2)).chances[0].pct == 0);
+  CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 0);
   CHECK(dead_pct(s, shot_of(TorpedoType::T2)) == 0);
 }
 
@@ -185,7 +204,7 @@ TEST_CASE("a standing error shrinks with a rate below 1 and never grows; its gro
 
 TEST_CASE("each group switches off its own faults and no others") {
   const tf::ShotInputs in = shot_of(TorpedoType::T2);
-  const auto dead = [&in](const tf::Settings& s) { return order(s, 1, 1, in).chances[0].pct; };
+  const auto dead = [&in](const tf::Settings& s) { return dead_chance(order(s, 1, 1, in)); };
   const auto dud = [&in](const tf::Settings& s) { return order(s, 1, 1, in).dud_chances[1].pct; };
   tf::Settings s = tf::kDefaultSettings;
   s.course = s.depth = s.pattern = 0;
@@ -204,7 +223,7 @@ TEST_CASE("the lowest rate gives a tenth of each chance") {
   tf::Settings s = tf::kDefaultSettings;
   s.multiplier = 0.1f;
   const tf::Plan plan = order(s, 1, 1, shot_of(TorpedoType::T2));
-  CHECK(plan.chances[0].pct == doctest::Approx(0.3));
+  CHECK(dead_chance(plan) == doctest::Approx(0.3));
   CHECK(plan.dud_chances[0].pct == doctest::Approx(10));
   CHECK(plan.dud_chances[1].pct == doctest::Approx(5));
   CHECK(plan.dud_chances[2].pct == doctest::Approx(0.05));
@@ -250,6 +269,86 @@ TEST_CASE("a forced fault ignores its chance and its group") {
   s.multiplier = 100.0f;
   const tf::Forced none;
   CHECK(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T5), &none).launch == LaunchFault::None);
+}
+
+// -- circular runs, turning back, veering off and erratic runs ---------------
+
+TEST_CASE("the course faults and the erratic run: their chance for each type and period") {
+  const tf::Date last_early = {1940, 5, 31}, first_late = {1940, 6, 1};
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double circular, turns_back, veers_off, erratic;  // -1 = can't happen
+  } expected[] = {
+      {TorpedoType::T1, last_early, 1.5, 0.75, 0.75, 7},
+      {TorpedoType::Fat1, last_early, 1.5, 0.75, 0.75, 7},
+      {TorpedoType::Lut1, last_early, 1.5, 0.75, 0.75, 7},
+      {TorpedoType::T2, last_early, 1.5, 0.75, 0.75, 3},
+      {TorpedoType::T3, last_early, 1.5, 0.75, 0.75, 3},
+      {TorpedoType::Fat2, last_early, 1.5, 0.75, 0.75, 3},
+      {TorpedoType::Lut2, last_early, 1.5, 0.75, 0.75, 3},
+      {TorpedoType::T1, first_late, 1.5, 0.75, 0.75, 2},
+      {TorpedoType::Lut1, first_late, 1.5, 0.75, 0.75, 2},
+      {TorpedoType::T2, first_late, 1.5, 0.75, 0.75, 2},
+      {TorpedoType::Fat2, first_late, 1.5, 0.75, 0.75, 2},
+      {TorpedoType::T7, last_early, 1.5, 0.75, 0.75, 2},  // always the late rate
+      {TorpedoType::T7, first_late, 1.5, 0.75, 0.75, 2},
+      {TorpedoType::T4, first_late, -1, -1, -1, -1},
+      {TorpedoType::T5, first_late, -1, -1, -1, -1},
+      {TorpedoType::T11, first_late, -1, -1, -1, -1},
+  };
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    CAPTURE(e.date.month);
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    const tf::Plan plan = order(tf::kDefaultSettings, 1, 1, in);
+    CHECK(chance_of(plan, LaunchFault::CircularRun) == doctest::Approx(e.circular));
+    CHECK(chance_of(plan, LaunchFault::TurnsBack) == doctest::Approx(e.turns_back));
+    CHECK(chance_of(plan, LaunchFault::VeersOff) == doctest::Approx(e.veers_off));
+    CHECK(chance_of(plan, LaunchFault::ErraticRun) == doctest::Approx(e.erratic));
+  }
+}
+
+TEST_CASE("many shots get the course faults and the erratic run as often as their chances say") {
+  tf::ShotInputs in = shot_of(TorpedoType::T1);
+  in.date = {1940, 5, 31};
+  const int shots = 60000;
+  int circular = 0, turns_back = 0, veers_off = 0, erratic = 0;
+  for (int i = 1; i <= shots; ++i) switch (order(tf::kDefaultSettings, 3, i, in).launch) {
+      case LaunchFault::CircularRun: ++circular; break;
+      case LaunchFault::TurnsBack: ++turns_back; break;
+      case LaunchFault::VeersOff: ++veers_off; break;
+      case LaunchFault::ErraticRun: ++erratic; break;
+      default: break;
+    }
+  CHECK(100.0 * circular / shots == doctest::Approx(1.5).epsilon(0.1));
+  CHECK(100.0 * turns_back / shots == doctest::Approx(0.75).epsilon(0.15));
+  CHECK(100.0 * veers_off / shots == doctest::Approx(0.75).epsilon(0.15));
+  CHECK(100.0 * erratic / shots == doctest::Approx(7).epsilon(0.05));
+}
+
+TEST_CASE("circling and turning belong to the Course group, erratic runs to Depth") {
+  const LaunchFault course[] = {LaunchFault::CircularRun, LaunchFault::TurnsBack,
+                                LaunchFault::VeersOff};
+  tf::Settings s = tf::kDefaultSettings;
+  s.course = 0;
+  tf::Plan plan = order(s, 1, 1, shot_of(TorpedoType::T2));
+  for (const LaunchFault f : course) {
+    REQUIRE(share_of(plan, f) != nullptr);
+    CHECK(share_of(plan, f)->off);
+    CHECK(chance_of(plan, f) == 0);
+  }
+  CHECK(chance_of(plan, LaunchFault::ErraticRun) == doctest::Approx(2));
+  s = tf::kDefaultSettings;
+  s.depth = s.pistol = s.pattern = s.propulsion = 0;
+  s.multiplier = 3;
+  plan = order(s, 1, 1, shot_of(TorpedoType::T2));
+  CHECK(chance_of(plan, LaunchFault::CircularRun) == doctest::Approx(4.5));
+  CHECK(chance_of(plan, LaunchFault::TurnsBack) == doctest::Approx(2.25));
+  CHECK(chance_of(plan, LaunchFault::VeersOff) == doctest::Approx(2.25));
+  CHECK(chance_of(plan, LaunchFault::ErraticRun) == 0);
+  CHECK(share_of(plan, LaunchFault::ErraticRun)->off);
 }
 
 // -- duds --------------------------------------------------------------------
@@ -513,6 +612,16 @@ struct Torpedo {
   tf::RunState run;
   tf::Plan plan;
   float arming_m = 250;
+  float turn_radius_m = 95;
+  float dt_s = 0.05f;  // a longer one makes a long run cheap to test
+  bool obeys = true;  // false: what a fault asks for doesn't reach it
+  // What the rules have written since the first step, with the state it was in then.
+  struct Written {
+    tf::Write write;
+    tf::TorpedoState at;
+    double t_s;
+  };
+  std::vector<Written> writes;
 
   explicit Torpedo(const tf::Plan& p, float set_depth_m = 4) : plan(p) {
     t.depth_m = 1;
@@ -525,8 +634,23 @@ struct Torpedo {
 
   void one_step() {
     t.armed = t.speed_kn > 0 && t.run_m > arming_m;
-    for (const tf::Write& w : tf::step(1, plan, run, t, 0.05f).writes)
+    const tf::TorpedoState before = t;
+    const bool first = !run.launched;
+    const double t_s = run.t_s;
+    for (const tf::Write& w : tf::step(1, plan, run, t, dt_s).writes) {
+      if (!first) writes.push_back({w, before, t_s});
+      if (!obeys) continue;
       if (w.field == tf::Field::RangeM) t.range_m = w.value;
+      if (w.field == tf::Field::SetDepthM) t.set_depth_m = w.value;
+      if (w.field == tf::Field::CourseDeg) t.course_deg = w.value;
+      if (w.field == tf::Field::TurnRadiusM) turn_radius_m = w.value;
+    }
+  }
+  std::vector<Written> written_to(tf::Field field) const {
+    std::vector<Written> out;
+    for (const Written& w : writes)
+      if (w.write.field == field) out.push_back(w);
+    return out;
   }
   // Runs until its run is `to_m` metres.
   Torpedo& go(float to_m) {
@@ -564,11 +688,12 @@ struct Torpedo {
 
  private:
   void move() {
-    const float step_m = 0.77f, to_go = t.set_depth_m - t.depth_m;
+    const float step_m = 15.4f * dt_s, to_go = t.set_depth_m - t.depth_m;
     t.run_m += step_m;
     t.depth_m += step_m * 0.0523f * (to_go > 10 ? 1 : to_go < -10 ? -1 : to_go / 10);
     const float turn = t.course_deg - t.yaw_deg;
-    if (t.run_m > 10) t.yaw_deg += turn > 0.46f ? 0.46f : turn < -0.46f ? -0.46f : turn;
+    const float most = step_m / turn_radius_m * 57.29578f;
+    if (t.run_m > 10) t.yaw_deg += turn > most ? most : turn < -most ? -most : turn;
   }
 };
 
@@ -700,6 +825,290 @@ TEST_CASE("the distance to a ship is measured from the line along its hull") {
   const tf::Ship ship = {{0, 0}, {1, 0}, 100};
   CHECK(tf::distance_to_hull_m({30, 7}, ship) == doctest::Approx(7));
   CHECK(tf::distance_to_hull_m({-53, 4}, ship) == doctest::Approx(5));
+}
+
+// -- what each launch fault does ---------------------------------------------
+
+namespace {
+
+// Shot number `shot` with this fault forced, and one of its forms if named.
+tf::Plan forced_plan(const std::string& fault, int shot, TorpedoType type = TorpedoType::T2) {
+  tf::Forced forced;
+  REQUIRE(tf::add_fault_named(fault, forced));
+  return tf::order_shot(tf::kDefaultSettings, 21, shot, shot_of(type), &forced);
+}
+
+// The lowest and highest of many values.
+struct Spread {
+  double low = 1e9, high = -1e9;
+  int positive = 0, count = 0;
+  void add(double v) {
+    low = v < low ? v : low;
+    high = v > high ? v : high;
+    positive += v > 0;
+    ++count;
+  }
+  // They reach to within a twentieth of both ends, and not past them.
+  bool covers(double from, double to) const {
+    const double room = (to - from) / 20;
+    return low >= from && low < from + room && high <= to && high > to - room;
+  }
+  bool both_sides_alike() const { return positive > count * 0.4 && positive < count * 0.6; }
+};
+
+}  // namespace
+
+TEST_CASE("circular run: half start at 10 m, half at 50 to 500 m; to either side, radius 95 to 170 m") {
+  int at_once = 0;
+  Spread later, radius, side;
+  for (int shot = 1; shot <= 400; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("circular_run", shot));
+    t.t.course_deg = 40;  // it is still on its first turn
+    t.go(520);
+    const auto course = t.written_to(tf::Field::CourseDeg);
+    const auto turn = t.written_to(tf::Field::TurnRadiusM);
+    REQUIRE((course.size() == 1 && turn.size() == 1));
+    const float from = course[0].at.run_m;
+    if (from < 11) {
+      ++at_once;
+      CHECK(from >= 10);
+    } else {
+      later.add(from);
+    }
+    radius.add(turn[0].write.value);
+    // Further round than it can come within the longest range.
+    const float round = course[0].write.value - course[0].at.yaw_deg;
+    CHECK(std::fabs(round) > 12500 / 95.0 * 57.3);
+    side.add(round);
+  }
+  CHECK(at_once > 160);
+  CHECK(at_once < 240);
+  CHECK(later.covers(50, 501));  // it is seen at the next step
+  CHECK(radius.covers(95, 170));
+  CHECK(side.both_sides_alike());
+}
+
+TEST_CASE("circular run: a tester can pick when it starts") {
+  for (int shot = 1; shot <= 50; ++shot) {
+    Torpedo now(forced_plan("circular_run:at_once", shot)), later(forced_plan("circular_run:later", shot));
+    CHECK(now.go(520).written_to(tf::Field::CourseDeg).at(0).at.run_m < 11);
+    CHECK(later.go(520).written_to(tf::Field::CourseDeg).at(0).at.run_m >= 50);
+  }
+}
+
+TEST_CASE("circular run: it circles to the end of its range, and the self-check follows it") {
+  for (int shot = 1; shot <= 20; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("circular_run", shot));
+    t.t.course_deg = -30;
+    CHECK(ok(t.go_to_range().end(300)));
+    CHECK(std::fabs(t.t.yaw_deg) > 360 * 4);
+    CHECK(t.writes.size() == 2);
+    Torpedo back(forced_plan("circular_run:at_once", shot));
+    CHECK(ok(back.go(600).end(3)));  // back at the boat
+    Torpedo straight(forced_plan("circular_run", shot));
+    straight.obeys = false;
+    CHECK(mismatch(straight.go_to_range().end(300), "circle"));
+    Torpedo wide(forced_plan("circular_run", shot));
+    wide.go(520).turn_radius_m *= 1.5f;
+    CHECK(mismatch(wide.go_to_range().end(300), "circle"));
+  }
+}
+
+TEST_CASE("turns back and veers off: one turn at 100 to 1500 m, to either side, then straight on") {
+  const struct {
+    const char* fault;
+    double from_deg, to_deg;
+  } expected[] = {{"turns_back", 120, 200}, {"veers_off", 10, 60}};
+  for (const auto& e : expected) {
+    CAPTURE(e.fault);
+    Spread start, angle, side;
+    for (int shot = 1; shot <= 200; ++shot) {
+      CAPTURE(shot);
+      Torpedo t(forced_plan(e.fault, shot));
+      t.dt_s = 0.25f;
+      t.t.course_deg = 90;  // fired at an angle: the wrong turn comes on top
+      t.t.range_m = 2500;
+      const std::string end = t.go_to_range().end(3000);
+      REQUIRE(t.writes.size() == 1);
+      REQUIRE(t.writes[0].write.field == tf::Field::CourseDeg);
+      const float turn = t.writes[0].write.value - 90;
+      start.add(t.writes[0].at.run_m);
+      angle.add(std::fabs(turn));
+      side.add(turn);
+      CHECK(t.t.yaw_deg == doctest::Approx(90 + turn));
+      CHECK(ok(end));
+    }
+    CHECK(start.covers(100, 1504));
+    CHECK(angle.covers(e.from_deg, e.to_deg));
+    CHECK(side.both_sides_alike());
+    Torpedo straight(forced_plan(e.fault, 1));
+    straight.obeys = false;
+    CHECK(mismatch(straight.go_to_range().end(3000), "off its planned course"));
+  }
+}
+
+TEST_CASE("course faults: the trace says what the torpedo does, and from where") {
+  const auto row_of = [](const char* fault, int shot) {
+    tf::Plan plan = forced_plan(fault, shot);
+    tf::RunState run;
+    tf::step(shot, plan, run, at(0, 30, 4), 0.05f);
+    const std::vector<tf::TraceRow> rows = tf::step(shot, plan, run, at(1600, 30, 4), 0.05f).rows;
+    REQUIRE(rows.size() == 1);
+    CHECK(std::string(rows[0].kind) == "did");
+    CHECK(fault == rows[0].name);
+    return rows[0].detail;
+  };
+  bool port = false, starboard = false;
+  for (int shot = 1; shot <= 20; ++shot) {
+    const std::string circle = row_of("circular_run", shot), veer = row_of("veers_off", shot);
+    CHECK(circle.find(" m, from 1600 m of run") != std::string::npos);
+    port = port || circle.find("to port, radius 1") == 0;
+    starboard = starboard || circle.find("to starboard, radius 1") == 0;
+    CHECK(veer.find(" degrees to ") != std::string::npos);
+    CHECK(veer.find(", at 1600 m of run") != std::string::npos);
+  }
+  CHECK(port);
+  CHECK(starboard);
+}
+
+TEST_CASE("self-check: a pattern or homing torpedo with a course fault isn't held to its course") {
+  Torpedo t(forced_plan("turns_back", 1, TorpedoType::Fat2));
+  t.go(1550).t.course_deg += 90;  // the pattern goes on
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("erratic run: a third hunt, a third snake, a third do both, and a tester can pick") {
+  int hunts = 0, snakes = 0, both = 0;
+  for (int shot = 1; shot <= 300; ++shot) {
+    Torpedo t(forced_plan("erratic_run", shot));
+    t.go(500);
+    const bool depth = !t.written_to(tf::Field::SetDepthM).empty();
+    const bool course = !t.written_to(tf::Field::CourseDeg).empty();
+    REQUIRE((depth || course));
+    ++(depth && course ? both : depth ? hunts : snakes);
+  }
+  for (const int n : {hunts, snakes, both}) {
+    CHECK(n > 75);
+    CHECK(n < 125);
+  }
+  for (const char* form : {"hunt", "snake", "both"}) {
+    const std::string name = form;
+    Torpedo t(forced_plan("erratic_run:" + name, 1));
+    t.go(500);
+    CHECK(t.written_to(tf::Field::SetDepthM).empty() == (name == "snake"));
+    CHECK(t.written_to(tf::Field::CourseDeg).empty() == (name == "hunt"));
+  }
+}
+
+TEST_CASE("erratic run: it begins at 50 m, or once the first turn is finished") {
+  Torpedo straight(forced_plan("erratic_run", 1));
+  straight.go(200);
+  CHECK(straight.writes.at(0).at.run_m >= 50);
+  CHECK(straight.writes.at(0).at.run_m < 51);
+  Torpedo turning(forced_plan("erratic_run", 1));
+  turning.t.course_deg = 90;
+  turning.go(400);
+  CHECK(turning.writes.at(0).at.yaw_deg == doctest::Approx(90).epsilon(0.01));
+  CHECK(turning.writes.at(0).at.run_m > 100);
+}
+
+TEST_CASE("erratic run, hunting: 1 to 2.5 m either side of the depth it was set to") {
+  Spread swing;
+  for (int shot = 1; shot <= 100; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("erratic_run:hunt", shot), 8);
+    t.go(600);
+    Spread depth;
+    while (t.t.run_m < 2500) {
+      t.go(t.t.run_m + 5);
+      depth.add(t.t.depth_m);
+    }
+    CHECK((depth.low + depth.high) / 2 == doctest::Approx(8).epsilon(0.02));
+    swing.add((depth.high - depth.low) / 2);
+    CHECK(ok(t.end(3)));
+  }
+  CHECK(swing.low == doctest::Approx(1).epsilon(0.1));
+  CHECK(swing.high == doctest::Approx(2.5).epsilon(0.05));
+}
+
+TEST_CASE("erratic run, hunting: a shallow one stays half a metre under the surface") {
+  for (int shot = 1; shot <= 100; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("erratic_run:hunt", shot), 1);
+    t.go(600);
+    Spread depth;
+    while (t.t.run_m < 2500) {
+      t.go(t.t.run_m + 5);
+      depth.add(t.t.depth_m);
+    }
+    CHECK(depth.low == doctest::Approx(0.5).epsilon(0.2));
+    CHECK(depth.high - depth.low > 1.9);
+    CHECK(ok(t.end(3)));
+  }
+}
+
+TEST_CASE("erratic run, snaking: 5 to 15 degrees either side, 8 to 20 s a leg, the first one half") {
+  Spread angle, leg_s, side;
+  for (int shot = 1; shot <= 150; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("erratic_run:snake", shot));
+    t.t.course_deg = t.t.yaw_deg = 70;
+    t.go(1200);
+    const auto legs = t.written_to(tf::Field::CourseDeg);
+    REQUIRE(legs.size() >= 4);
+    const double first = legs[0].write.value - 70;
+    side.add(first);
+    angle.add(std::fabs(first));
+    const double leg = legs[2].t_s - legs[1].t_s;
+    leg_s.add(leg);
+    CHECK(legs[1].t_s - legs[0].t_s == doctest::Approx(leg / 2).epsilon(0.02));
+    CHECK(legs[3].t_s - legs[2].t_s == doctest::Approx(leg).epsilon(0.02));
+    for (std::size_t i = 1; i < legs.size(); ++i)
+      CHECK(legs[i].write.value - 70 == doctest::Approx(i % 2 ? -first : first).epsilon(0.001));
+    CHECK(ok(t.end(3)));
+  }
+  CHECK(angle.covers(5, 15));
+  CHECK(leg_s.covers(7.9, 20.1));
+  CHECK(side.both_sides_alike());
+}
+
+TEST_CASE("self-check: an erratic run that doesn't hunt or snake is a mismatch") {
+  for (int shot = 1; shot <= 10; ++shot) {
+    CAPTURE(shot);
+    for (const char* form : {"erratic_run:hunt", "erratic_run:snake", "erratic_run:both"}) {
+      CAPTURE(form);
+      CHECK(ok(Torpedo(forced_plan(form, shot)).go_to_range().end(3000)));
+      Torpedo stubborn(forced_plan(form, shot));
+      stubborn.obeys = false;
+      CHECK(mismatch(stubborn.go_to_range().end(3000), "planned"));
+    }
+    Torpedo deep(forced_plan("erratic_run:hunt", shot));
+    deep.go(700).t.depth_m = 9;  // set 4 m, and swinging 2.5 m at the most
+    CHECK(mismatch(deep.go(710).end(3000), "was planned"));
+  }
+  Torpedo climbing(forced_plan("erratic_run:hunt", 1));
+  climbing.t.depth_m = 60;
+  CHECK(ok(climbing.go_to_range().end(3000)));
+}
+
+TEST_CASE("erratic run: the trace says how it swings") {
+  const auto detail_of = [](const char* fault) {
+    tf::Plan plan = forced_plan(fault, 1);
+    tf::RunState run;
+    tf::TorpedoState t = at(0, 30, 6);
+    t.set_depth_m = 6;
+    tf::step(1, plan, run, t, 0.05f);
+    t.run_m = 60;
+    return tf::step(1, plan, run, t, 0.05f).rows.at(0).detail;
+  };
+  const std::string hunt = detail_of("erratic_run:hunt"), snake = detail_of("erratic_run:snake"),
+                    both = detail_of("erratic_run:both");
+  CHECK(hunt.find(" m either side of 6.0 m, from 60 m of run") != std::string::npos);
+  CHECK(snake.find(" degrees either side, ") != std::string::npos);
+  CHECK(snake.find(" s a leg, from 60 m of run") != std::string::npos);
+  CHECK(both.find(" m either side of 6.0 m, and ") != std::string::npos);
 }
 
 // -- the forms of a launch fault ---------------------------------------------
@@ -841,13 +1250,13 @@ TEST_CASE("'+' joins a launch fault with a dud; two launch faults can't be joine
 
 namespace {
 
-// The chance of the only Launch Fault there is, with this one line in [Rates].
+// The chance of a dead torpedo, with this one line in [Rates].
 double dead_pct_with(const std::string& line, TorpedoType type, tf::Date date) {
   const tf::ParsedText p = tf::parse_text_file("[Rates]\n" + line + "\n");
   CHECK(p.notes.empty());
   tf::ShotInputs in = shot_of(type);
   in.date = date;
-  return tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates).chances[0].pct;
+  return dead_chance(tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates));
 }
 
 const tf::Date kEarly = {1940, 5, 31}, kLate = {1940, 6, 1};
@@ -873,6 +1282,33 @@ TEST_CASE("each dead torpedo key changes its own chance and no other") {
     CHECK(dead_pct_with(line, TorpedoType::T5, kLate) == e.t5);
     CHECK(dead_pct_with(line, TorpedoType::T11, kLate) == e.t11);
     CHECK(dead_pct_with(line, TorpedoType::T4, kLate) == e.t4);
+  }
+}
+
+TEST_CASE("the keys of the course faults and the erratic run") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\ncircular_run_early=11\ncircular_run_late=12\nturns_back_early=13\n"
+      "turns_back_late=14\nveers_off_early=15\nveers_off_late=16\nerratic_run_early_g7a=17\n"
+      "erratic_run_early_g7e=18\nerratic_run_late=19\n");
+  CHECK(p.notes.empty());
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double circular, turns_back, veers_off, erratic;
+  } expected[] = {{TorpedoType::T1, kEarly, 11, 13, 15, 17},
+                  {TorpedoType::T2, kEarly, 11, 13, 15, 18},
+                  {TorpedoType::T1, kLate, 12, 14, 16, 19},
+                  {TorpedoType::T7, kEarly, 12, 14, 16, 19}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    const tf::Plan plan =
+        tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates);
+    CHECK(chance_of(plan, LaunchFault::CircularRun) == e.circular);
+    CHECK(chance_of(plan, LaunchFault::TurnsBack) == e.turns_back);
+    CHECK(chance_of(plan, LaunchFault::VeersOff) == e.veers_off);
+    CHECK(chance_of(plan, LaunchFault::ErraticRun) == e.erratic);
   }
 }
 
@@ -954,20 +1390,19 @@ TEST_CASE("the table has the spec's columns, and each row fills them") {
   in.latitude_deg = 58.3f;
   const tf::Plan plan = order(tf::kDefaultSettings, 1, 2, in);
   const std::vector<tf::TraceRow> rows = tf::order_rows(2, 1, in, plan);
-  REQUIRE(rows.size() == 3);
   CHECK(tf::table_line(rows[0]) ==
         "2\t0.00\tinput\torder\t\t\t\ttype=T II tube=3 salvo=1 set_m=4.5 date=1942-06-15 "
         "dud_torpedoes=on pistol=magnetic speed_kn=30 wind_ms=12.0 lat=58.3\n");
-  CHECK(tf::table_line(rows[1]) == "2\t0.00\tlaunch\tdead_torpedo\t3.00\t" +
+  CHECK(line_of(rows, "dead_torpedo") == "2\t0.00\tlaunch\tdead_torpedo\t3.00\t" +
                                        tf::text("%.2f", plan.rolled) + "\t" +
-                                       (plan.launch == LaunchFault::None ? "no" : "yes") + "\t\n");
+                                       (plan.launch == LaunchFault::DeadTorpedo ? "yes" : "no") + "\t\n");
 }
 
 TEST_CASE("a forced fault reads 'forced', and with the game's option off there is only a note") {
   tf::ShotInputs in = shot_of(TorpedoType::T2);
   const tf::Forced dead = {LaunchFault::DeadTorpedo, false};
   const tf::Plan forced = tf::order_shot(tf::kDefaultSettings, 1, 1, in, &dead);
-  CHECK(tf::table_line(tf::order_rows(1, 1, in, forced)[1]) ==
+  CHECK(line_of(tf::order_rows(1, 1, in, forced), "dead_torpedo") ==
         "1\t0.00\tlaunch\tdead_torpedo\t3.00\tforced\tyes\t\n");
   in.dud_torpedoes_on = false;
   const std::vector<tf::TraceRow> off =
@@ -1029,9 +1464,8 @@ void finish(tf::Shot& s, const std::vector<tf::TraceRow>& rows) {
 
 TEST_CASE("the report's block for a shot") {
   tf::Shot s = sample_shot();
-  s.plan.chances[0].why = "raised for the test";
-  s.plan.chances.push_back({LaunchFault::DeadTorpedo, 1.5});
-  s.plan.chances[1].fault = LaunchFault::None;  // another fault's line
+  s.plan.chances = {{LaunchFault::DeadTorpedo, 3, false, "raised for the test"},
+                    {LaunchFault::CircularRun, 1.5}};
   s.plan.standing.push_back({"depth_error", false, "+2.1 m (range 0 to +2.7)"});
   s.plan.standing.push_back({"pattern_drift", true, ""});
   s.ordered = tf::order_rows(s.number, s.salvo, s.in, s.plan);
@@ -1049,7 +1483,7 @@ TEST_CASE("the report's block for a shot") {
         "            pattern_drift off\n"
         "  Launch    rolled 1.12, faults cover 0 to 4.50 -> dead_torpedo\n"
         "            dead_torpedo       3.00%    0.00 -  3.00   <<<\n"
-        "            none               1.50%    3.00 -  4.50\n"
+        "            circular_run       1.50%    3.00 -  4.50\n"
         "  Rolls     dud: rolled 8.90 -> fails if it hits below 50 degrees "
         "(below 10: 100.00%, 21: 75.00%, 50: 33.00%, 90: 5.00%)\n"
         "     0.0 s  launched: run 0.0 m, depth 1.0 m, 44.0 kn\n"
@@ -1069,8 +1503,8 @@ TEST_CASE("the report: a switched-off group reads off, and a type's impossible f
   std::string block = tf::report_block(shot, s);
   CHECK(block.find("dead_torpedo         off\n") != std::string::npos);
   CHECK(block.find("dud: off, never fails\n") != std::string::npos);
-  CHECK(tf::table_line(shot.ordered[1]).find("launch\tdead_torpedo\toff\t") != std::string::npos);
-  CHECK(tf::table_line(shot.ordered[2]).find("roll\tdud\toff\t") != std::string::npos);
+  CHECK(line_of(shot.ordered, "dead_torpedo").find("launch\tdead_torpedo\toff\t") != std::string::npos);
+  CHECK(line_of(shot.ordered, "dud").find("roll\tdud\toff\t") != std::string::npos);
 
   shot.in = shot_of(TorpedoType::T5);
   shot.plan = order(s, 1, 1, shot.in);

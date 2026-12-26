@@ -21,6 +21,15 @@ namespace ape {
 namespace torpedo_faults {
 
 struct Rates {
+  double circular_run_early = 1.5;
+  double circular_run_late = 1.5;
+  double turns_back_early = 0.75;  // est.
+  double turns_back_late = 0.75;  // est.
+  double veers_off_early = 0.75;  // est.
+  double veers_off_late = 0.75;  // est.
+  double erratic_run_early_g7a = 7;  // est.
+  double erratic_run_early_g7e = 3;  // est.
+  double erratic_run_late = 2;  // est.
   double dead_torpedo_early = 3;
   double dead_torpedo_late = 3;
   double dead_torpedo_homing = 0.9;
@@ -42,6 +51,15 @@ struct RateKey {
 };
 
 constexpr RateKey kRateKeys[] = {
+    {"circular_run_early", &Rates::circular_run_early},
+    {"circular_run_late", &Rates::circular_run_late},
+    {"turns_back_early", &Rates::turns_back_early},
+    {"turns_back_late", &Rates::turns_back_late},
+    {"veers_off_early", &Rates::veers_off_early},
+    {"veers_off_late", &Rates::veers_off_late},
+    {"erratic_run_early_g7a", &Rates::erratic_run_early_g7a},
+    {"erratic_run_early_g7e", &Rates::erratic_run_early_g7e},
+    {"erratic_run_late", &Rates::erratic_run_late},
     {"dead_torpedo_early", &Rates::dead_torpedo_early},
     {"dead_torpedo_late", &Rates::dead_torpedo_late},
     {"dead_torpedo_homing", &Rates::dead_torpedo_homing},

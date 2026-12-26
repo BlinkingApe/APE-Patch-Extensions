@@ -92,6 +92,7 @@ constexpr Address kSpeed = 0xFC;
 constexpr Address kRange = 0x100;
 constexpr Address kRun = 0x104;
 constexpr Address kYaw = 0x108;
+constexpr Address kTurnRate = 0x110;
 constexpr float kDegreesPerRadian = 57.2957795f;
 constexpr float kMetresPerUnit = 10.0f;
 constexpr float kUnitsPerKnot = 0.0515f;  // per second
@@ -337,6 +338,17 @@ void apply(void* torpedo, const Write& w) {
       break;
     case Field::RangeM:
       field<float>(torpedo, kRange) = w.value / kMetresPerUnit;
+      break;
+    case Field::SetDepthM:
+      field<float>(torpedo, kSetDepth) = w.value / kMetresPerUnit;
+      break;
+    case Field::CourseDeg:
+      field<float>(torpedo, kCourse) = w.value / kDegreesPerRadian;
+      break;
+    case Field::TurnRadiusM:
+      // In radians per second, from the speed in units per second.
+      field<float>(torpedo, kTurnRate) =
+          field<float>(torpedo, kSpeed) / (w.value / kMetresPerUnit);
       break;
   }
 }

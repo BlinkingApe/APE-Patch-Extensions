@@ -33,7 +33,9 @@ double with_settings(double pct, const Settings& s, std::uint32_t Settings::*gro
 }
 
 // The Launch Faults, in the order their shares of the roll are laid out.
-constexpr const LaunchFaultRule* kLaunchFaults[] = {&kDeadTorpedo};
+constexpr const LaunchFaultRule* kLaunchFaults[] = {
+    &kCircularRun, &kTurnsBack, &kVeersOff, &kErraticRun, &kDeadTorpedo,
+};
 
 const LaunchFaultRule* rule_of(LaunchFault fault) {
   for (const LaunchFaultRule* r : kLaunchFaults)
@@ -123,6 +125,10 @@ Column column_of(const ShotInputs& in) {
     case TorpedoType::T7: return Column::Late;
     default: return early(in.date) ? Column::Early : Column::Late;
   }
+}
+
+bool is_g7a(TorpedoType t) {
+  return t == TorpedoType::T1 || t == TorpedoType::Fat1 || t == TorpedoType::Lut1;
 }
 
 int form_at(const Forms& forms, double rolled_pct) {
