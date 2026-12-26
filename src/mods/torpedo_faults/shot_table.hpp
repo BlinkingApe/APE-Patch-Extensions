@@ -1,12 +1,14 @@
 #ifndef APE_MODS_TORPEDO_FAULTS_SHOT_TABLE_HPP
 #define APE_MODS_TORPEDO_FAULTS_SHOT_TABLE_HPP
 
-// The shots that are ordered or running, by torpedo.
+// The shots that are ordered or running, by torpedo, and the running torpedoes that came
+// from a save.
 //
 // A torpedo is known by its address, and the game reuses addresses. So an order
 // always starts a fresh entry, and an entry goes when the game refuses the shot or
 // destroys the torpedo: an old one must never meet a new torpedo.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -52,7 +54,23 @@ class ShotTable {
     return nullptr;
   }
 
+  // Whether the game's own steering may run: until a fault takes it over, and always for
+  // a torpedo without an entry, from a save or another boat's.
+  bool game_steers(const void* torpedo) {
+    const Shot* const shot = find(torpedo);
+    return !shot || shot->run.game_steers;
+  }
+
+  // For a torpedo from a save, which is no shot: true the first time it is seen.
+  bool new_loaded(const void* torpedo) {
+    if (std::find(loaded_.begin(), loaded_.end(), torpedo) != loaded_.end()) return false;
+    loaded_.push_back(torpedo);
+    return true;
+  }
+
+  // It is gone, or no longer what it was.
   void drop(const void* torpedo) {
+    loaded_.erase(std::remove(loaded_.begin(), loaded_.end(), torpedo), loaded_.end());
     for (std::size_t i = 0; i < entries_.size(); ++i)
       if (entries_[i].torpedo == torpedo) {
         entries_.erase(entries_.begin() + static_cast<std::ptrdiff_t>(i));
@@ -64,6 +82,7 @@ class ShotTable {
 
  private:
   std::vector<Shot> entries_;
+  std::vector<const void*> loaded_;
   int shots_ = 0;
   int salvos_ = 0;
 };
