@@ -1,0 +1,67 @@
+#ifndef APE_MODS_TORPEDO_FAULTS_RATES_HPP
+#define APE_MODS_TORPEDO_FAULTS_RATES_HPP
+
+// Every chance in the PRD's tables, in percent before the player's multiplier, and
+// the key that changes it in the text file's [Rates] section.
+//
+// "est." marks a chance with no direct historical source.
+//
+// A new chance is a member with its built-in value and a line in kRateKeys. A key is
+// the fault's name and, where the fault has several chances, a suffix:
+//   _early, _late      up to 31 May 1940, and from 1 June 1940; the T VII always
+//                      counts as late
+//   _homing, _t4, _t7  T V and T XI; T IV; T VII
+//   _g7a, _g7e         after _early or _late, where these two differ
+
+#include <cstddef>
+#include <iterator>
+#include <string>
+
+namespace ape {
+namespace torpedo_faults {
+
+struct Rates {
+  double dead_torpedo_early = 3;
+  double dead_torpedo_late = 3;
+  double dead_torpedo_homing = 0.9;
+  double dead_torpedo_t4 = 0.9;
+
+  // By the impact angle in degrees; 90 is a square hit.
+  double dud_early_below_10 = 100;
+  double dud_early_10_21 = 75;  // est.
+  double dud_early_21_50 = 33;  // est.
+  double dud_early_above_50 = 5;  // est.
+  double dud_late_below_6 = 100;
+  double dud_late_6_10 = 50;  // est.
+  double dud_late_above_10 = 0.5;
+};
+
+struct RateKey {
+  const char* key;
+  double Rates::*pct;
+};
+
+constexpr RateKey kRateKeys[] = {
+    {"dead_torpedo_early", &Rates::dead_torpedo_early},
+    {"dead_torpedo_late", &Rates::dead_torpedo_late},
+    {"dead_torpedo_homing", &Rates::dead_torpedo_homing},
+    {"dead_torpedo_t4", &Rates::dead_torpedo_t4},
+    {"dud_early_below_10", &Rates::dud_early_below_10},
+    {"dud_early_10_21", &Rates::dud_early_10_21},
+    {"dud_early_21_50", &Rates::dud_early_21_50},
+    {"dud_early_above_50", &Rates::dud_early_above_50},
+    {"dud_late_below_6", &Rates::dud_late_below_6},
+    {"dud_late_6_10", &Rates::dud_late_6_10},
+    {"dud_late_above_10", &Rates::dud_late_above_10},
+};
+static_assert(std::size(kRateKeys) * sizeof(double) == sizeof(Rates),
+              "every chance in Rates needs its key here");
+
+// The chances that aren't the built-in ones, as "key=percent key=percent"; empty if
+// there are none.
+std::string changed_rates(const Rates& rates);
+
+}  // namespace torpedo_faults
+}  // namespace ape
+
+#endif  // APE_MODS_TORPEDO_FAULTS_RATES_HPP

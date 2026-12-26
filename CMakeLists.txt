@@ -51,7 +51,11 @@ target_include_directories(depth_stress_core PUBLIC src)
 # The rules, the rolls, the shot table, the text file and the trace's format.
 # Pure like depth_stress_core.
 add_library(torpedo_faults_core STATIC
+  src/mods/torpedo_faults/launch_faults/dead_torpedo.cpp
+  src/mods/torpedo_faults/rates.cpp
+  src/mods/torpedo_faults/report.cpp
   src/mods/torpedo_faults/rules.cpp
+  src/mods/torpedo_faults/self_check.cpp
   src/mods/torpedo_faults/settings.cpp
   src/mods/torpedo_faults/text_file.cpp
   src/mods/torpedo_faults/trace.cpp
@@ -73,6 +77,13 @@ add_library(ape_act SHARED
 )
 target_include_directories(ape_act PRIVATE src)
 target_link_libraries(ape_act PRIVATE depth_stress_core torpedo_faults_core)
+
+# The Fault Trace names the release. The patcher's source is the one place that has it.
+set(APE_VERSION_SOURCE "${CMAKE_SOURCE_DIR}/src/patcher_gui/Version.cs")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${APE_VERSION_SOURCE}")
+file(STRINGS "${APE_VERSION_SOURCE}" APE_VERSION REGEX "Current = \"[^\"]+\"")
+string(REGEX REPLACE ".*\"([^\"]+)\".*" "\\1" APE_VERSION "${APE_VERSION}")
+target_compile_definitions(ape_act PRIVATE "APE_VERSION=\"${APE_VERSION}\"")
 
 # The Release ape.act is the patcher's template (ADR-0006), so a Release build
 # records its marked structs' file offsets in the manifest. A Debug build

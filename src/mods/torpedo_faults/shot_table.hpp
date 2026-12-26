@@ -20,8 +20,12 @@ struct Shot {
   const void* torpedo = nullptr;
   int number = 0;  // from 1, in firing order; never reused
   int salvo = 0;   // the same for every shot of one salvo
+  ShotInputs in;
   Plan plan;
   RunState run;
+  // For the trace's report; empty while the trace is off. The rows of the order, and
+  // then what happened.
+  std::vector<TraceRow> ordered, events;
   // Where the torpedo was steering when its last step's steering was done. Null
   // before that.
   std::optional<float> course;

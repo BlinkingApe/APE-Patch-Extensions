@@ -1,0 +1,75 @@
+#ifndef APE_MODS_TORPEDO_FAULTS_LAUNCH_FAULT_HPP
+#define APE_MODS_TORPEDO_FAULTS_LAUNCH_FAULT_HPP
+
+// What a Launch Fault is made of. Private to the rules.
+//
+// To add one:
+//   1. its chances and their keys in rates.hpp;
+//   2. a file here with its LaunchFaultRule, like dead_torpedo.cpp, and that file in
+//      CMakeLists.txt;
+//   3. its name in the enum LaunchFault (rules.hpp), and its rule below and in
+//      kLaunchFaults (rules.cpp).
+// The roll, the text file, ForceFaults, both trace files and the self-check then
+// know it. The fault's own part of the self-check is what it sets in Expected.
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "mods/torpedo_faults/rules.hpp"
+
+namespace ape {
+namespace torpedo_faults {
+
+struct Chance {
+  double pct;       // before the multiplier
+  std::string why;  // for the trace, when a rule changed the chance from the table's
+};
+
+// One of the ways a fault can show itself.
+struct Form {
+  const char* name;
+  int parts;  // its share: parts out of all the forms' parts
+};
+constexpr int kMaxForms = 4;
+using Forms = std::array<Form, kMaxForms>;  // unused ones at the end have no parts
+
+// The form a roll from 0 to 100 gives, and the one with this name; -1 if none.
+int form_at(const Forms& forms, double rolled_pct);
+int form_named(const Forms& forms, const std::string& name);
+
+// One step, as a fault sees it.
+struct Moment {
+  const Plan& plan;
+  const TorpedoState& now;
+  RunState& run;  // run.check.expected is the fault's to change
+  StepResult& out;
+  bool first;     // the torpedo has just been launched
+
+  void write(Field field, float value) { out.writes.push_back({field, value}); }
+  // A row for the trace: what the fault has just done.
+  void did(const char* name, const std::string& detail);
+};
+
+struct LaunchFaultRule {
+  LaunchFault fault;
+  const char* name;
+  std::uint32_t Settings::*group;
+  // Nothing if it can't happen to this type of torpedo.
+  std::optional<Chance> (*chance)(const ShotInputs&, const Rates&);
+  // Every step while the torpedo runs, until it hits something or stops.
+  void (*step)(Moment&);
+  Forms forms;
+};
+
+extern const LaunchFaultRule kDeadTorpedo;
+
+// The columns of the PRD's rate tables.
+enum class Column { Early, Late, Homing, T4 };
+Column column_of(const ShotInputs& in);
+
+}  // namespace torpedo_faults
+}  // namespace ape
+
+#endif  // APE_MODS_TORPEDO_FAULTS_LAUNCH_FAULT_HPP

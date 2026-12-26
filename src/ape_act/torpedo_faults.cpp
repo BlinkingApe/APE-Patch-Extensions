@@ -11,17 +11,21 @@
 
 #include "ape_act/torpedo_faults.hpp"
 
+#include <share.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
 #include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults_settings.hpp"
+#include "mods/torpedo_faults/report.hpp"
 #include "mods/torpedo_faults/rules.hpp"
 #include "mods/torpedo_faults/shot_table.hpp"
 #include "mods/torpedo_faults/text_file.hpp"
@@ -66,31 +70,51 @@ constexpr std::uint8_t kDestructorBytes[] = {0x56, 0x8B, 0xF1};
 // Multiplayer.act, from its load address: 0 is single player.
 constexpr Address kGameMode = 0x59854;
 
+// sh3sim.act, from its load address: the first link of the list of ships.
+constexpr Address kShips = 0x44980;
+constexpr Address kNextLink = 0x04;
+constexpr Address kLinkShip = 0x0C;
+constexpr Address kShipPosition = 0xB0;  // x, height, z in metres
+constexpr Address kShipAheadX = 0x94;    // the direction it points in
+constexpr Address kShipAheadZ = 0xAC;
+constexpr Address kShipLength = 0x188;
+
 // The torpedo. From its first step on, a distance is in units of 10 m.
 constexpr Address kSceneObject = 0x2C;
 constexpr Address kWorld = 0x48;
 constexpr Address kRealism = 0x4C;
 constexpr Address kType = 0xA8;
+constexpr Address kSetDepth = 0xBC;
+constexpr Address kBlastEffect = 0xD8;  // cleared when it explodes, sinks or runs aground
 constexpr Address kPistol = 0xE8;
 constexpr Address kCourse = 0xF4;
 constexpr Address kSpeed = 0xFC;
 constexpr Address kRange = 0x100;
 constexpr Address kRun = 0x104;
+constexpr Address kYaw = 0x108;
+constexpr float kDegreesPerRadian = 57.2957795f;
 constexpr float kMetresPerUnit = 10.0f;
 constexpr float kUnitsPerKnot = 0.0515f;  // per second
 
-constexpr Address kSceneHeight = 0x60;       // in the scene object
+constexpr Address kSceneX = 0x5C;            // in the scene object
+constexpr Address kSceneHeight = 0x60;
+constexpr Address kSceneZ = 0x64;
 constexpr Address kDudTorpedoes = 0x28;      // in the realism settings
 constexpr Address kPlayerObject = 0x7F8;     // in the world
 constexpr Address kBoatObject = 0x2C;        // in the boat
 constexpr Address kYear = 0x82C;             // in the world; 16-bit, like the next two
 constexpr Address kMonth = 0x82E;
 constexpr Address kDay = 0x832;
+constexpr Address kWind = 0x3D0;             // m/s
+constexpr Address kScene = 0xC4;
+constexpr Address kSceneOrigin = 0x2240;     // in the scene; it has a position as well
+constexpr float kMetresPerDegree = 120000;
 
 // The pistol.
 constexpr Address kArmingDistance = 0x00;
 // The pair before these, at 0x04, is for a contact without closing speed.
 constexpr Address kDudPairs = 0x0C;
+constexpr Address kMagnetic = 0x24;  // one byte
 constexpr Address kWaveSensitivity = 0x2C;
 
 // What the fire function's owner leads to.
@@ -102,28 +126,47 @@ constexpr Address kBoat = 0x84;
 // -- What the feature holds while the game runs ------------------------------
 
 struct State {
-  Settings settings{};
-  TextOptions options;
-  std::uint32_t seed = 0;
+  Session session;
   ShotTable shots;
-  std::FILE* trace = nullptr;       // null = the trace is off
+  Address sim = 0;                  // where sh3sim.act is
+  std::FILE* table = nullptr;       // both null = the trace is off
+  std::FILE* report = nullptr;
   const void* ordered = nullptr;    // the torpedo inside the original fire function
 };
 State* g_state = nullptr;  // set before the first hook goes in, never deleted
 
-void write_rows(const std::vector<TraceRow>& rows) {
-  if (!g_state->trace || rows.empty()) return;
-  for (const TraceRow& r : rows) std::fputs(table_line(r).c_str(), g_state->trace);
-  std::fflush(g_state->trace);  // so it survives a crash
+// -- The trace ---------------------------------------------------------------
+
+bool tracing() { return g_state->table != nullptr; }
+
+void write(std::FILE* file, const std::string& what) {
+  std::fputs(what.c_str(), file);
+  std::fflush(file);  // so it survives a crash
 }
 
-void write_note(int shot, const char* name, const std::string& detail) {
-  TraceRow r;
-  r.shot = shot;
-  r.kind = "note";
-  r.name = name;
-  r.detail = detail;
-  write_rows({r});
+void write_rows(const std::vector<TraceRow>& rows) {
+  std::string lines;
+  for (const TraceRow& r : rows) lines += table_line(r);
+  if (!lines.empty()) write(g_state->table, lines);
+}
+
+void trace_order(Shot& shot) {
+  if (!tracing()) return;
+  shot.ordered = order_rows(shot.number, shot.salvo, shot.in, shot.plan);
+  write_rows(shot.ordered);
+}
+
+void trace_events(Shot& shot, const std::vector<TraceRow>& rows) {
+  if (!tracing()) return;
+  write_rows(rows);
+  shot.events.insert(shot.events.end(), rows.begin(), rows.end());
+}
+
+// The shot is over: its last rows, and its block in the report.
+void trace_end(Shot& shot, const std::vector<TraceRow>& rows) {
+  if (!tracing()) return;
+  trace_events(shot, rows);
+  write(g_state->report, report_block(shot, g_state->session.settings));
 }
 
 // -- Reading memory ----------------------------------------------------------
@@ -173,22 +216,31 @@ constexpr Address kSalvoShotsFired = 0x3C;
 
 // Reads one order. False when it isn't one of the player's own torpedoes.
 bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
-  Address system, tubes, boat, boat_object, world, player_object, realism;
+  Address system, tubes, boat, boat_object, world, player_object, realism, pistol, scene, origin;
   std::int32_t type, dud_torpedoes;
   std::int16_t year, month, day;
+  float wind, origin_z, boat_z;
   if (!read(call.owner + kTubeSystem, system) || !read(system + kTubes, tubes) ||
       !read(tubes + static_cast<Address>(call.tube) * kTubeSize, torpedo) ||
       !read(system + kBoat, boat) || !read(boat + kBoatObject, boat_object) ||
       !read(torpedo + kWorld, world) || !read(world + kPlayerObject, player_object) ||
       !read(torpedo + kRealism, realism) || !read(realism + kDudTorpedoes, dud_torpedoes) ||
       !read(torpedo + kType, type) || !read(world + kYear, year) ||
-      !read(world + kMonth, month) || !read(world + kDay, day))
+      !read(world + kMonth, month) || !read(world + kDay, day) ||
+      !read(world + kWind, wind) || !read(world + kScene, scene) ||
+      !read(scene + kSceneOrigin, origin) || !read(origin + kSceneZ, origin_z) ||
+      !read(player_object + kSceneZ, boat_z))
     return false;
   if (boat_object != player_object) return false;
   in.type = static_cast<TorpedoType>(type);
   in.tube = call.tube + 1;
   in.set_depth_m = call.set_depth_m;  // the torpedo still holds the old one
+  in.speed_kn = call.speed_kn;
+  std::uint8_t magnetic = 0;
+  in.magnetic = read(torpedo + kPistol, pistol) && read(pistol + kMagnetic, magnetic) && magnetic;
   in.date = {year, month, day};
+  in.wind_ms = wind;
+  in.latitude_deg = (origin_z + boat_z) * kMetresPerUnit / kMetresPerDegree;
   in.dud_torpedoes_on = dud_torpedoes != 0;
   return true;
 }
@@ -207,8 +259,11 @@ void __cdecl before_fire(const FireCall* call) {
 
     Shot& shot = s.shots.start(reinterpret_cast<const void*>(torpedo), fired_before == 0);
     s.ordered = shot.torpedo;
-    shot.plan = order_shot(s.settings, s.seed, shot.number, in, s.options.forced(shot.number));
-    if (s.trace) write_rows(order_rows(shot.number, shot.salvo, in, shot.plan));
+    shot.in = in;
+    const TextOptions& options = s.session.options;
+    shot.plan = order_shot(s.session.settings, s.session.seed, shot.number, in,
+                           options.forced(shot.number), options.rates);
+    trace_order(shot);
   } catch (...) {
     // Out of memory: the shot goes ahead as the game has it.
   }
@@ -218,8 +273,8 @@ void __cdecl after_fire(int answer) {
   State& s = *g_state;
   if (!s.ordered || answer == 0) return;
   try {
-    if (const Shot* shot = s.shots.find(s.ordered))
-      write_note(shot->number, "refused", text("by the game, answer %d", answer));
+    if (Shot* const shot = s.shots.find(s.ordered))
+      trace_end(*shot, {refused_row(shot->number, answer)});
   } catch (...) {
   }
   s.shots.drop(s.ordered);
@@ -296,6 +351,11 @@ void on_step(void* torpedo, float dt) {
     now.run_m = field<float>(torpedo, kRun) * kMetresPerUnit;
     now.speed_kn = field<float>(torpedo, kSpeed) / kUnitsPerKnot;
     void* const pistol = field<void*>(torpedo, kPistol);
+    now.set_depth_m = field<float>(torpedo, kSetDepth) * kMetresPerUnit;
+    now.range_m = field<float>(torpedo, kRange) * kMetresPerUnit;
+    now.yaw_deg = field<float>(torpedo, kYaw) * kDegreesPerRadian;
+    now.course_deg = field<float>(torpedo, kCourse) * kDegreesPerRadian;
+    now.magnetic = pistol && field<std::uint8_t>(pistol, kMagnetic);
     now.armed = pistol && field<float>(torpedo, kRun) > field<float>(pistol, kArmingDistance);
     // Outside the steering, the game changes a running torpedo's course only when it
     // hits something without exploding: it turns along the surface.
@@ -303,16 +363,47 @@ void on_step(void* torpedo, float dt) {
     now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
-    write_rows(r.rows);
+    trace_events(*shot, r.rows);
   } catch (...) {
   }
 }
 
+// From a torpedo to the nearest ship's hull; the player's own boat is one of them.
+float nearest_ship_m(void* torpedo) {
+  float nearest = std::numeric_limits<float>::infinity();
+  Address scene = 0, link = 0, ship = 0;
+  Point from;
+  if (!read(reinterpret_cast<Address>(torpedo) + kSceneObject, scene) ||
+      !read(scene + kSceneX, from.x) || !read(scene + kSceneZ, from.z) ||
+      !read(g_state->sim + kShips, link))
+    return nearest;
+  from.x *= kMetresPerUnit;
+  from.z *= kMetresPerUnit;
+  constexpr int kMostShips = 1000;  // in case the list never ends
+  for (int i = 0; link && i < kMostShips; ++i) {
+    Ship s;
+    float position[3];
+    if (read(link + kLinkShip, ship) && read(ship + kShipPosition, position) &&
+        read(ship + kShipAheadX, s.ahead.x) && read(ship + kShipAheadZ, s.ahead.z) &&
+        read(ship + kShipLength, s.length_m)) {
+      s.centre = {position[0], position[2]};
+      nearest = (std::min)(nearest, distance_to_hull_m(from, s));
+    }
+    if (!read(link + kNextLink, link)) break;
+  }
+  return nearest;
+}
+
 void on_destroyed(void* torpedo) {
-  const Shot* const shot = g_state->shots.find(torpedo);
+  Shot* const shot = g_state->shots.find(torpedo);
   if (!shot) return;
   try {
-    write_rows({result_row(shot->number, shot->plan, shot->run)});
+    if (tracing()) {
+      Ending ending;
+      ending.by_itself = field<void*>(torpedo, kBlastEffect) == nullptr;
+      ending.nearest_ship_m = nearest_ship_m(torpedo);
+      trace_end(*shot, end_rows(shot->number, shot->plan, shot->run, ending));
+    }
   } catch (...) {
   }
   g_state->shots.drop(torpedo);
@@ -472,28 +563,33 @@ ParsedText read_text_file(Logger& log) {
   return parsed;
 }
 
-std::string settings_text(const Settings& s) {
-  return text("multiplier=%.2f course=%u depth=%u pistol=%u pattern=%u propulsion=%u",
-              s.multiplier, s.course, s.depth, s.pistol, s.pattern, s.propulsion);
-}
-
+// A new pair of files for this start of the game, named after the date and time.
 void open_trace(Logger& log) {
+  State& s = *g_state;
   const std::string folder = game_root() + "\\ape-torpedo-trace";
   CreateDirectoryA(folder.c_str(), nullptr);  // it may be there already
   SYSTEMTIME t{};
   GetLocalTime(&t);
-  const std::string path =
-      folder + text("\\%04u-%02u-%02u_%02u%02u%02u-table.tsv", t.wYear, t.wMonth, t.wDay,
-                    t.wHour, t.wMinute, t.wSecond);
-  if (fopen_s(&g_state->trace, path.c_str(), "w") != 0 || !g_state->trace) {
-    g_state->trace = nullptr;
+  const std::string path = folder + text("\\%04u-%02u-%02u_%02u%02u%02u", t.wYear, t.wMonth, t.wDay,
+                                         t.wHour, t.wMinute, t.wSecond);
+  // Others may read them while the game runs, which fopen_s doesn't allow.
+  std::FILE* const table = _fsopen((path + "-table.tsv").c_str(), "w", _SH_DENYWR);
+  std::FILE* const report = _fsopen((path + "-report.txt").c_str(), "w", _SH_DENYWR);
+  if (!table || !report) {
+    if (table) std::fclose(table);
+    if (report) std::fclose(report);
     log.logf("[torpedo-faults] no trace: can't write %s", path.c_str());
     return;
   }
-  std::fputs(table_header().c_str(), g_state->trace);
-  write_note(0, "settings", settings_text(g_state->settings));
-  write_note(0, "seed", text("%u", g_state->seed));
-  log.logf("[torpedo-faults] trace: %s", path.c_str());
+  s.session.started = text("%04u-%02u-%02u %02u:%02u:%02u", t.wYear, t.wMonth, t.wDay, t.wHour,
+                           t.wMinute, t.wSecond);
+  std::string start = table_header();
+  for (const TraceRow& r : session_rows(s.session)) start += table_line(r);
+  write(table, start);
+  write(report, report_header(s.session));
+  log.logf("[torpedo-faults] trace: %s-table.tsv and -report.txt", path.c_str());
+  s.report = report;
+  s.table = table;  // last: from here on the game's thread writes, too
 }
 
 }  // namespace
@@ -523,9 +619,12 @@ void run(Logger& log) {
 
   // Everything the hooks use comes before the first of them.
   g_state = new State;
-  g_state->settings = settings;
-  g_state->options = read_text_file(log).options;
-  g_state->seed = g_state->options.seed ? g_state->options.seed : random_seed();
+  g_state->sim = sim;
+  Session& session = g_state->session;
+  session.version = APE_VERSION;
+  session.settings = settings;
+  session.options = read_text_file(log).options;
+  session.seed = session.options.seed ? session.options.seed : random_seed();
   for (int i = 0; i < kClassCount; ++i) {
     g_steering[i] = reinterpret_cast<Steering>(hooks[2 * i].original);
     g_destructor[i] = reinterpret_cast<Destructor>(hooks[2 * i + 1].original);
@@ -541,8 +640,10 @@ void run(Logger& log) {
     return;
   }
   log.logf("[torpedo-faults] started: %s, seed %u", settings_text(settings).c_str(),
-           g_state->seed);
-  if (g_state->options.trace) open_trace(log);
+           session.seed);
+  const std::string rates = changed_rates(session.options.rates);
+  if (!rates.empty()) log.logf("[torpedo-faults] rates from the text file: %s", rates.c_str());
+  if (session.options.trace) open_trace(log);
 }
 
 }  // namespace torpedo_faults

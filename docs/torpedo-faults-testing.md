@@ -1,0 +1,136 @@
+# Torpedo faults: notes for testers and modders
+
+Players don't need any of this. It covers the optional text file, the Fault Trace, and
+how to force a fault. The rules themselves are in
+[the PRD](../.scratch/torpedo-faults/PRD.md).
+
+## Before you start
+
+- Tick **Torpedo faults** in APE and apply.
+- Turn on the game's **Dud torpedoes** realism option. With it off no torpedo fails, not
+  even a forced one.
+- Play a single mission or career. In multiplayer the feature stays out.
+
+## The text file
+
+Make a text file named `ape-torpedoes.ini` in the game folder, next to `sh3.exe`. The game
+reads it once, when it starts. APE neither makes nor changes it.
+
+```ini
+[Trace]
+FaultTrace=1
+Seed=539
+ForceFaults=dead_torpedo, none, dud
+
+[Rates]
+dead_torpedo_late=12.5
+```
+
+- Anything you leave out keeps its built-in value. Without the file there is no trace, and
+  every chance is the built-in one.
+- An unknown key or a bad value is ignored. `ape_act.log`, also in the game folder, says so.
+- Decimals use a point (`12.5`), also on a Windows that writes `12,5`.
+- A `;` starts a comment. Upper and lower case don't matter.
+
+### `[Trace]`
+
+| Key | Meaning |
+|---|---|
+| `FaultTrace` | `1` writes the trace. Default `0` |
+| `Seed` | A whole number repeats the same rolls, shot by shot. `0`, the default, picks one at random. The seed used is always in the trace |
+| `ForceFaults` | Which faults each shot gets. Works only with `FaultTrace=1` |
+
+`ForceFaults` has one entry per shot, in firing order, with commas between them. The last
+one repeats for all later shots.
+
+- `none`: this shot gets no fault.
+- `dead_torpedo+dud`: `+` joins one launch fault with others that need a hit or the like.
+- `name:form`: picks the form of a fault that has several. Without it the form is rolled.
+- A shot gets exactly what its entry names, whatever the chances, the date, the weather and
+  the groups in APE say.
+- A fault that can't happen to that torpedo type is refused, and the trace says so. An
+  unknown name gives that shot no fault, and `ape_act.log` says so.
+- A shot the game itself refuses still uses up its entry.
+
+Faults so far: `dead_torpedo`, `dud`. Neither has several forms.
+
+### `[Rates]`
+
+Chances in percent, from 0 to 100, before the **Fault rate** set in APE. They work with or
+without the trace. *est.* marks an estimate: there is no direct historical source for it.
+
+| Key | Built in | Applies to |
+|---|---|---|
+| `dead_torpedo_early` | 3 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
+| `dead_torpedo_late` | 3 | The same from 1 June 1940, and the T VII |
+| `dead_torpedo_homing` | 0.9 | T V, T XI |
+| `dead_torpedo_t4` | 0.9 | T IV |
+| `dud_early_below_10` | 100 | Duds up to 31 May 1940, hitting at less than 10 degrees. 90 degrees is a square hit |
+| `dud_early_10_21` | 75 *est.* | 10 to 21 degrees |
+| `dud_early_21_50` | 33 *est.* | 21 to 50 degrees |
+| `dud_early_above_50` | 5 *est.* | Above 50 degrees |
+| `dud_late_below_6` | 100 | Duds from 1 June 1940, hitting at less than 6 degrees |
+| `dud_late_6_10` | 50 *est.* | 6 to 10 degrees |
+| `dud_late_above_10` | 0.5 | Above 10 degrees |
+
+A Dud chance can't be higher than the one for a smaller angle. If it is, the smaller one
+counts, and `ape_act.log` says so. Dates, weather limits and distances can't be changed.
+
+## The Fault Trace
+
+Each start of the game makes two files in `ape-torpedo-trace`, a folder in the game folder:
+
+- `<date>_<time>-report.txt`, for people. A shot gets its block when its torpedo is gone.
+- `<date>_<time>-table.tsv`, for scripts: tab-separated, one row per check or event, written
+  as it happens.
+
+Both begin with APE's version, all settings, the changed rates, the forced faults and the
+seed. If the game crashes or is killed, the table is complete up to then. The report lacks
+the shots that were still running.
+
+To follow the table while the game runs, open a command prompt in the game folder:
+
+```
+powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | Select-Object -Last 1) -Wait"
+```
+
+### Reading a block
+
+```
+=== SHOT 1  T II, tube 1, salvo 1, 1942-06-15 ===================
+  Inputs    magnetic pistol, set 4.0 m, 30 kn, wind 0.4 m/s, 50.0 N, multiplier 1.0
+  Launch    rolled 1.87, faults cover 0 to 3.00 -> dead_torpedo
+            dead_torpedo       3.00%    0.00 -  3.00   <<<
+  Rolls     dud: rolled 23.91 -> fails if it hits below 6 degrees (below 6: 100.00%, 10: 50.00%, 90: 0.50%)
+     0.0 s  launched: run 0.0 m, depth 0.2 m, 30.0 kn
+     0.0 s  dead_torpedo: range set to 0 m
+     0.0 s  stopped: run 0.3 m, depth 0.1 m, 0.0 kn
+  RESULT    dead torpedo: sank: run 17.2 m, depth 300.0 m, 0.0 kn [check: ok]
+```
+
+- **Inputs**: what the chances depend on, then any rule that changed one.
+- **Standing**: errors every torpedo of that kind has, if there are any.
+- **Launch**: one roll, and the share of it that each fault has. A fault that can't happen to
+  this type is left out. `off` means its group is switched off in APE.
+- **Rolls**: made in advance. They only show if the case arises, for instance a hit.
+- Then what happened, in seconds since the launch.
+
+### `check: ok` and `MISMATCH`
+
+Each shot checks itself: did the torpedo do what was planned, and nothing else? It compares
+the real depth, course, range and ending with the plan. **Report every `MISMATCH`**, with both
+trace files and `ape_act.log`. Typical ones:
+
+| It says | It means |
+|---|---|
+| `... m deep after ..., 4.0 m was planned` | The wrong depth. At 25 m it is h.sie's own failure, which should be off |
+| `exploded early with no ship near` | The game's own early explosion, which should be off. The coast and the sea bed can also cause it |
+| `hit and didn't explode, but no dud was planned` | The game's own Dud, which should be off |
+| `off its planned course`, `still running after`, `stopped after` | A fault that didn't work, or that nobody planned |
+
+The check doesn't see everything:
+
+- A FAT, LUT or homing torpedo steers by itself, so its course isn't checked.
+- An explosion within 40 m of a ship's hull always counts as a hit.
+- The trace doesn't know the angle of a hit. It gives the angle below which that torpedo
+  fails.

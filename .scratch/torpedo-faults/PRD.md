@@ -316,7 +316,7 @@ The save keeps a torpedo's position, course, turn rate, depth, speed, range and 
 Optional, in the game folder, for modders and testers. Missing file or key: the built-in value. Unknown key or bad value: ignored, and noted in `ape_act.log`. Numbers use a point whatever the Windows language.
 
 - **Trace section**: `FaultTrace` (0 or 1, default 0), `Seed` (0 = random), `ForceFaults`.
-- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`). Values in percent. Dates, weather limits, distances and Standing Error sizes can't be edited.
+- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
 - **`ForceFaults`** lists one entry per shot, in firing order; the last repeats. `+` joins a Launch Fault with Situational ones: `circular_run, none, premature+chain_explosion, dud`. It works only while the trace is on, and ignores chance, date, weather and group switches. A fault impossible for that type is refused and noted.
 - **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle`. Without it the form is rolled. Reason: the final check has to see each form.
 - **[agent]** An entry gives exactly the faults it names: no other Launch or Situational Fault happens to that shot. Standing Errors still apply unless their group is off. `chain_explosion` stands on the shot that explodes first and then sets off every armed neighbour in range. With "Dud torpedoes" off, nothing is forced either. Reason: found while splitting the spec, as the final check needs one clear meaning.
@@ -330,22 +330,23 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
 
 ```
 === SHOT 4  T I, tube 3, salvo 3, 1939-12-09 ====================
-  Inputs    impact pistol, set 3.5 m, wind 12.0 m/s, 58.3 N, multiplier 1.0
+  Inputs    impact pistol, set 3.5 m, 44 kn, wind 12.0 m/s, 58.3 N, multiplier 1.0
             surface_runner: winter north of 55 N 6%, doubled (set 3.5 m, rough) = 12%
   Standing  depth_error +2.1 m (range 0 to +2.7)
   Launch    rolled 1.12, faults cover 0 to 26.00 -> circular_run
             circular_run      1.50%    0.00 -  1.50   <<<
             turns_back        0.75%    1.50 -  2.25
             ... (every other Launch Fault)
-    14.0 s  turn: circle to port, radius 160 m
-    71.3 s  contact: ship, angle 35, run 1100 m
-    71.3 s  dud: chance 33%, rolled 8.90 -> YES   (angle 21-50)
-  RESULT    circular run, then dud   [check: ok]
+  Rolls     dud: rolled 8.90 -> fails if it hits below 50 degrees (below 10: 100.00%, 21: 75.00%, ...)
+    14.0 s  circular_run: to port, radius 160 m
+    71.3 s  dud: run 1100.0 m, depth 5.5 m, 0.0 kn
+  RESULT    circular run, then dud: sank: run 1110.2 m, depth 300.0 m, 0.0 kn [check: ok]
 ```
 
+- **[agent]** The Dud's roll stands under *Rolls*, with the angle below which this torpedo fails. Reason: the roll is made at the order, and the game doesn't tell the module the angle of a hit.
 - Both start with the version, all settings and the seed used.
 - Faults that can't apply to the type are left out. Those in a switched-off group are listed as "off".
-- **Self-check**: each shot ends with `ok` or `MISMATCH` and why, comparing the plan with the torpedo's real movement and ending. Also a mismatch: stock or h.sie failing a torpedo, seen as an unplanned 25 m depth or an unplanned early explosion.
+- **Self-check**: each shot ends with `ok` or `MISMATCH` and why, comparing the plan with the torpedo's real movement and ending. Also a mismatch: stock or h.sie failing a torpedo, seen as an unplanned 25 m depth or an unplanned early explosion. **[agent]** An explosion is early when no ship's hull is within 40 m; the game doesn't say why a torpedo exploded. The courses of FAT, LUT and homing torpedoes aren't checked while they steer by themselves.
 - Refused orders during a block, and loaded torpedoes, get a note but no shot number.
 - **[agent]** The files go to a subfolder of the game folder, `ape-torpedo-trace`. APE already logs to the game folder, and new pairs at every start would clutter it. Ticket 07 left this open.
 - **[agent]** Instead of the optional `.bat` that follows the table live, the tester notes give the one-line command. APE has had false virus alarms, and shipping a script invites more.
@@ -403,6 +404,7 @@ sh-modloader hooks `sh3sim.act` `+0x21ca3` and `sh3.exe` `0x511ec5` and `0x51224
 | Realism settings ("Dud torpedoes" at `+0x28`) | `+0x4c` | Speed | `+0xfc` |
 | Owner; not set yet at the order | `+0x84` | Range | `+0x100` |
 | Type | `+0xa8` | Run | `+0x104` |
+| Blast effect; cleared when it explodes, sinks or runs aground | `+0xd8` | | |
 | Set depth | `+0xbc` | Yaw; port is positive | `+0x108` |
 | Dive angle limit | `+0xc0` | Turn rate | `+0x110` |
 | Speed setting: count, index, table (knots, metres) | `+0xc4`, `+0xc8`, `+0xcc` | Pistol; 0 once out of range | `+0xe8` |
@@ -416,7 +418,7 @@ Types: 0 T I, 1 FAT I, 2 T II, 3 T III, 4 FAT II, 5 T IV, 6 T V, 7 LUT I, 8 LUT 
 - **At the order**: tube system `[owner+0x494]`; its tubes `+0xac`, 0x38 bytes each, the torpedo first; its boat `+0x84`. Take the set depth from the call's fourth argument, as the torpedo still holds the old one.
 - **Player's torpedo**: at the order `[boat+0x2c] == [world+0x7f8]`; in the water the same with the torpedo's owner.
 - **Latitude**: (`[[world+0xc4]+0x2240]+0x64` + `[world+0x7f8]+0x64`) x 10 / 120,000 degrees. Use the boat; a torpedo in its tube has local coordinates.
-- **Ships, for the wake**: list head at `sh3sim.act` `+0x44980`; next `+4`, ship `+0xc`. Position `+0xb0` to `+0xb8` in metres, heading `+0x94`/`+0xac`, length `+0x188`.
+- **Ships, for the wake and the self-check**: list head at `sh3sim.act` `+0x44980`; next `+4`, ship `+0xc`. Position `+0xb0` to `+0xb8` in metres, heading `+0x94`/`+0xac`, length `+0x188`. The player's own boat is in the list.
 
 **Recipes proven in the game**
 
