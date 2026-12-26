@@ -17,6 +17,8 @@ bool early(const Date& d) {
   return std::tie(d.year, d.month, d.day) < std::make_tuple(1940, 6, 1);
 }
 
+// Every chance goes through here with its fault's group, so the player's rate and
+// groups hold for all of them.
 double with_settings(double pct, const Settings& s, std::uint32_t Settings::*group) {
   pct = s.*group ? pct * s.multiplier : 0;
   return pct > 100 ? 100 : pct;
@@ -39,6 +41,13 @@ struct LaunchFaultRule {
 constexpr LaunchFaultRule kLaunchFaults[] = {
     {LaunchFault::DeadTorpedo, "dead_torpedo", &Settings::propulsion, dead_torpedo_pct},
 };
+
+constexpr bool every_launch_fault_has_a_group() {
+  for (const LaunchFaultRule& r : kLaunchFaults)
+    if (r.group == nullptr) return false;
+  return true;
+}
+static_assert(every_launch_fault_has_a_group(), "a Launch Fault without a group");
 
 // -- Duds --------------------------------------------------------------------
 
@@ -129,6 +138,18 @@ double roll_pct(std::uint32_t seed, int shot, const char* purpose) {
   return static_cast<std::int32_t>(h >> 33) * (100.0 / 2147483648.0);
 }
 
+void shrink_to_100(std::vector<LaunchChance>& chances) {
+  double sum = 0;
+  for (const LaunchChance& c : chances) sum += c.pct;
+  if (sum <= 100) return;
+  for (LaunchChance& c : chances) c.pct *= 100 / sum;
+}
+
+float standing_error(float size, const Settings& settings, std::uint32_t Settings::*group) {
+  if (!(settings.*group)) return 0;
+  return settings.multiplier < 1 ? size * settings.multiplier : size;
+}
+
 Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
                 const ShotInputs& in, const Forced* forced) {
   Plan plan;
@@ -136,6 +157,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   order_dud(settings, seed, shot, in, forced, plan);
   for (const LaunchFaultRule& r : kLaunchFaults)
     plan.chances.push_back({r.fault, with_settings(r.pct(in), settings, r.group)});
+  shrink_to_100(plan.chances);
   if (forced) {
     plan.forced = true;
     plan.launch = forced->launch;

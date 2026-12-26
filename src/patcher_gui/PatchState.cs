@@ -109,8 +109,7 @@ namespace ApePatcher
         public double HullMult1 = 1.25, HullMult2 = 1.5;
 
         // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's other runtime
-        // feature. Off by default. The fault groups and the rate have no controls in
-        // the window yet, so they stay at these defaults there.
+        // feature. Off by default. Shown through TorpedoFaults.Groups (ApeAct.cs).
         public const double TorpedoRateMin = 0.1, TorpedoRateMax = 3.0;   // x every chance
 
         public bool TorpedoFaultsApplied;

@@ -240,10 +240,35 @@ namespace ApePatcher
             if (plan.ApeAct != null && plan.ApeAct.Refusal != null)
                 g.Lines.Add(new ReviewLine("APE cannot set torpedo faults up from this build, so Apply will refuse.", true));
 
+            List<string> off = new List<string>();
+            foreach (TorpedoGroup group in TorpedoFaults.Groups)
+                if (!group.On(d)) off.Add(group.Name);
+
+            if (off.Count == TorpedoFaults.Groups.Length)
+            {
+                g.Lines.Add(new ReviewLine("No torpedo will fail.", false));
+                g.Lines.Add(new ReviewLine("The game's own torpedo failures and h.sie's are switched "
+                    + "off, for your own torpedoes in single player, and every group of APE's is "
+                    + "off too.", false));
+                g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+                return g;
+            }
+
             g.Lines.Add(new ReviewLine("The game's own torpedo failures and h.sie's are replaced by "
                 + "APE's, for your own torpedoes in single player.", false));
-            g.Lines.Add(new ReviewLine("Now and then a torpedo is dead: it leaves the tube, coasts "
-                + "a few metres and sinks.", false));
+            foreach (TorpedoGroup group in TorpedoFaults.Groups)
+                if (group.On(d))
+                    g.Lines.Add(new ReviewLine(group.Name + ": " + group.Kinds + ".", false));
+            if (off.Count > 0)
+                g.Lines.Add(new ReviewLine("Switched off: " + string.Join(", ", off.ToArray()) + ".", false));
+            if (d.TorpedoRate != 1.0)
+                g.Lines.Add(new ReviewLine("Fault rate × " + Fmt.F1To2(d.TorpedoRate) + ": every chance is "
+                    + "multiplied by that, up to 100%."
+                    + (d.TorpedoRate < 1.0 && (d.TorpedoDepth || d.TorpedoPattern)
+                        ? " The errors every torpedo has get smaller too." : ""), false));
+            if (d.TorpedoCourse || d.TorpedoPattern)
+                g.Lines.Add(new ReviewLine("A faulty torpedo can hit and sink your own boat. Move or "
+                    + "dive after firing, or switch off both Course and Pattern.", true));
             g.Lines.Add(new ReviewLine(TorpedoFaults.DudOptionNote, false));
             g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
             return g;

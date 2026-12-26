@@ -375,6 +375,101 @@ namespace ApePatcher.Tests
             Check.Contains("next game launch", text, "when it takes effect");
         }
 
+        static PatchState TorpedoFaultsOn(PatchSession session)
+        {
+            PatchState want = session.Current.Clone();
+            want.TorpedoFaultsApplied = true;
+            return want;
+        }
+
+        static bool Warned(Review r, string text)
+        {
+            foreach (ReviewLine line in r.Groups[0].Lines)
+                if (line.Text.Contains(text)) return line.Warn;
+            return false;
+        }
+
+        const string OwnBoat = "hit and sink your own boat";
+
+        public static void Test_TorpedoFaultsListTheGroupsThatAreOnAndNameTheOnesThatAreOff()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            PatchState want = TorpedoFaultsOn(session);
+            string all = AllText(Build(session, want));
+            Check.Contains("Course: circular runs, turning back, veering off, homing failures", all, "course");
+            Check.Contains("Depth: depth errors, deep and surface runners, erratic runs", all, "depth");
+            Check.Contains("Pistol: Duds, early and late explosions, magnetic ban", all, "pistol");
+            Check.Contains("Pattern: FAT and LUT", all, "pattern");
+            Check.Contains("Propulsion and launch: dead torpedoes, tube failures", all, "propulsion and launch");
+            Check.DoesNotContain("Switched off", all, "none is off");
+
+            want.TorpedoDepth = false;
+            want.TorpedoPropulsion = false;
+            string some = AllText(Build(session, want));
+            Check.DoesNotContain("Depth:", some, "depth isn't listed");
+            Check.DoesNotContain("Propulsion and launch:", some, "nor is propulsion");
+            Check.Contains("Course:", some, "course still is");
+            Check.Contains("Switched off: Depth, Propulsion and launch.", some, "what is off is said");
+        }
+
+        public static void Test_TheTorpedoRateIsListedOnlyWhenItIsntOne()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            PatchState want = TorpedoFaultsOn(session);
+            Check.DoesNotContain("Fault rate", AllText(Build(session, want)), "1.0 needs no line");
+            want.TorpedoRate = 2.5;
+            string more = AllText(Build(session, want));
+            Check.Contains("Fault rate × 2.5", more, "more faults");
+            Check.DoesNotContain("smaller", more, "the errors every torpedo has don't grow");
+            want.TorpedoRate = 0.1;
+            string fewer = AllText(Build(session, want));
+            Check.Contains("Fault rate × 0.1", fewer, "fewer faults");
+            Check.Contains("smaller", fewer, "and the errors every torpedo has shrink");
+        }
+
+        public static void Test_TheOwnBoatWarningStandsWhileCourseOrPatternIsOn()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            foreach (bool course in new bool[] { true, false })
+                foreach (bool pattern in new bool[] { true, false })
+                {
+                    PatchState want = TorpedoFaultsOn(session);
+                    want.TorpedoCourse = course;
+                    want.TorpedoPattern = pattern;
+                    Review r = Build(session, want);
+                    if (course || pattern) Check.True(Warned(r, OwnBoat), "a warning");
+                    else Check.DoesNotContain(OwnBoat, AllText(r), "both off: no warning");
+                }
+        }
+
+        public static void Test_WithEveryTorpedoGroupOffItSaysNoTorpedoWillFail()
+        {
+            PatchSession session = Fixtures.Stock(true).Session();
+            PatchState want = TorpedoFaultsOn(session);
+            want.TorpedoRate = 3.0;
+            want.TorpedoCourse = want.TorpedoDepth = want.TorpedoPistol = want.TorpedoPattern =
+                want.TorpedoPropulsion = false;
+            Review r = Build(session, want);
+            string text = AllText(r);
+            Check.Contains("No torpedo will fail.", text, "said outright");
+            Check.Contains("The game's own torpedo failures and h.sie's are switched off", text, "why");
+            Check.DoesNotContain("Fault rate", text, "a rate of nothing isn't worth a line");
+            Check.DoesNotContain("Switched off:", text, "nor is a list");
+            Check.DoesNotContain(OwnBoat, text, "and there's nothing to warn about");
+        }
+
+        public static void Test_TheTorpedoTooltipsSayWhatComesBackAndWhenItTakesEffect()
+        {
+            Check.Equal(5, TorpedoFaults.Groups.Length, "five groups");
+            foreach (TorpedoGroup g in TorpedoFaults.Groups)
+            {
+                Check.Contains("next game launch", g.Tip, g.Name + ": when it takes effect");
+                bool returns = g.Name == "Course" || g.Name == "Pattern";
+                Check.Equal(returns, g.Tip.Contains("back to your own boat"), g.Name + ": the risk to the boat");
+            }
+            Check.Contains("next game launch", TorpedoFaults.RateTip, "the rate too");
+        }
+
         public static void Test_TurningTorpedoFaultsOffSaysTheOldFailuresComeBack()
         {
             Fixtures.Install fx = Fixtures.Stock(true);
