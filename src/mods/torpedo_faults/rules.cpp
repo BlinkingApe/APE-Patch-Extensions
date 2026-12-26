@@ -27,8 +27,8 @@ bool early(const Date& d) {
 
 // The Launch Faults, in the order their shares of the roll are laid out.
 constexpr const LaunchFaultRule* kLaunchFaults[] = {
-    &kCircularRun, &kTurnsBack, &kVeersOff, &kErraticRun, &kSurfaceRunner, &kTooDeep,
-    &kPremature, &kDeadTorpedo, &kLaunchFailure, &kStopsEarly,
+    &kCircularRun, &kTurnsBack, &kVeersOff, &kHomingFailure, &kErraticRun, &kSurfaceRunner,
+    &kTooDeep, &kPremature, &kDeadTorpedo, &kLaunchFailure, &kStopsEarly,
 };
 
 const LaunchFaultRule* rule_of(LaunchFault fault) {

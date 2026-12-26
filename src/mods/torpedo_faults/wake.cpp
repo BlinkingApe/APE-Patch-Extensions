@@ -14,10 +14,11 @@ constexpr float kSlowestWithWake = 4;  // knots
 // Under time compression the game moves ships in long steps, and torpedoes in many short
 // ones in between. So a speed is measured only from one move of the ship to another.
 void look_at(ShipTrack& t, double x, double z, double now_s) {
-  constexpr double kMeasureFor = 2, kStandsStill = 30;  // seconds
-  // These steps aren't all as long, and a move belongs to the one before it or after it.
-  // Over several moves that evens out.
-  constexpr int kLeastMoves = 5;
+  constexpr double kStandsStill = 30;  // seconds
+  // The ship's long steps last up to 1 s, but not all the same, and it isn't known whether a
+  // move belongs to the time before it or after it. Over this many seconds that is at most a
+  // tenth.
+  constexpr double kMeasureFor = 10;
   const bool moved = x != t.x || z != t.z;
   t.x = x;
   t.z = z;
@@ -26,11 +27,9 @@ void look_at(ShipTrack& t, double x, double z, double now_s) {
     if (took > kStandsStill) t.speed_ms = 0;
     return;
   }
-  ++t.moves;
-  if (t.measuring && (took < kMeasureFor || t.moves < kLeastMoves)) return;
+  if (t.measuring && took < kMeasureFor) return;
   if (t.measuring) t.speed_ms = std::hypot(x - t.from_x, z - t.from_z) / took;
   t.measuring = true;
-  t.moves = 0;
   t.from_x = x;
   t.from_z = z;
   t.from_s = now_s;
@@ -90,7 +89,7 @@ void step_wake(Moment& m) {
     const Ship& ship = m.now.ships[i];
     const double speed_kn = m.run.tracks[i].speed_ms / kMetresPerSecondPerKnot;
     if (ship.own_boat || speed_kn < kSlowestWithWake) continue;
-    const std::optional<float> behind = behind_in_wake(m.now.position, ship);
+    const std::optional<float> behind = behind_in_wake(m.now.at, ship);
     if (!behind) continue;
     m.run.wake_entered = true;
     if (!m.roll(kWakeName, m.plan.wake->pct, m.plan.wake->forced,

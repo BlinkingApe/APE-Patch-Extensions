@@ -6,7 +6,8 @@
 //     starts the shot's table entry and then calls the original;
 //   - in the class tables of the four torpedo classes, the steering slot (called
 //     once per step) and the destructor slot go to steer_hook() and
-//     destroy_hook(), which call what the slot held.
+//     destroy_hook(), which call what the slot held. steer_hook() leaves that out
+//     once a fault has taken over the steering.
 // All of them run on the game's own thread. run() sets everything up on APE's.
 
 #include "ape_act/torpedo_faults.hpp"
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -519,24 +521,32 @@ std::vector<Ship> ships_near(void* torpedo, float within_m) {
 }
 
 void read_surroundings(void* torpedo, TorpedoState& now) {
-  Address scene = 0, world = 0, world_scene = 0, origin = 0;
-  float x, z, origin_x, origin_z;
-  if (!read(reinterpret_cast<Address>(torpedo) + kSceneObject, scene) ||
-      !read(scene + kSceneX, x) || !read(scene + kSceneZ, z) ||
-      !read(reinterpret_cast<Address>(torpedo) + kWorld, world) ||
+  Address world = 0, world_scene = 0, origin = 0;
+  float origin_x, origin_z;
+  if (!read(reinterpret_cast<Address>(torpedo) + kWorld, world) ||
       !read(world + kScene, world_scene) || !read(world_scene + kSceneOrigin, origin) ||
       !read(origin + kSceneX, origin_x) || !read(origin + kSceneZ, origin_z))
     return;
-  now.position = {x * kMetresPerUnit, z * kMetresPerUnit};
   now.origin_x_m = static_cast<double>(origin_x) * kMetresPerUnit;
   now.origin_z_m = static_cast<double>(origin_z) * kMetresPerUnit;
   now.ships = ships_near(torpedo, kShipsWithinM);
 }
 
-void on_step(void* torpedo, float dt) {
+// The player's boat. Read with care, because the torpedo can outlive it.
+std::optional<Point> own_boat(void* torpedo) {
+  Address player_object;
+  Point at;
+  if (!read(field<Address>(torpedo, kWorld) + kPlayerObject, player_object) ||
+      !read(player_object + kSceneX, at.x) || !read(player_object + kSceneZ, at.z))
+    return std::nullopt;
+  return Point{at.x * kMetresPerUnit, at.z * kMetresPerUnit};
+}
+
+// Returns whether the game's own steering may run.
+bool on_step(void* torpedo, float dt) {
   // Other boats' torpedoes come through here too, and have no entry.
   Shot* const shot = g_state->shots.find(torpedo);
-  if (!shot) return;
+  if (!shot) return true;
   try {
     void* const scene = field<void*>(torpedo, kSceneObject);
     TorpedoState now;
@@ -555,12 +565,17 @@ void on_step(void* torpedo, float dt) {
     // hits something without exploding: it turns along the surface.
     now.touched = shot->course && *shot->course != field<float>(torpedo, kCourse);
     now.depth_m = scene ? -field<float>(scene, kSceneHeight) * kMetresPerUnit : 0;
+    if (scene)
+      now.at = {field<float>(scene, kSceneX) * kMetresPerUnit,
+                field<float>(scene, kSceneZ) * kMetresPerUnit};
+    now.own_boat = own_boat(torpedo);
     if (needs_ships(shot->plan, shot->run)) read_surroundings(torpedo, now);
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
     trace_events(*shot, r.rows);
   } catch (...) {
   }
+  return shot->run.game_steers;
 }
 
 // From a torpedo to the nearest ship's hull; the player's own boat is one of them.
@@ -604,8 +619,7 @@ Destructor g_destructor[kClassCount];
 // second register.
 template <int Class>
 void __fastcall steer_hook(void* torpedo, void*, float dt) {
-  on_step(torpedo, dt);
-  g_steering[Class](torpedo, dt);
+  if (on_step(torpedo, dt)) g_steering[Class](torpedo, dt);
   if (Shot* const shot = g_state->shots.find(torpedo))
     shot->course = field<float>(torpedo, kCourse);
 }

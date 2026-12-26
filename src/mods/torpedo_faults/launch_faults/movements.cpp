@@ -1,6 +1,7 @@
 #include "mods/torpedo_faults/launch_faults/movements.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ape {
 namespace torpedo_faults {
@@ -8,8 +9,9 @@ namespace torpedo_faults {
 namespace {
 
 void steer_to(Moment& m, float course_deg) {
+  m.run.game_steers = false;
   m.write(Field::CourseDeg, course_deg);
-  if (m.plan.runs_straight) m.run.check.expected.course_deg = course_deg;
+  m.run.check.expected.course_deg = course_deg;
 }
 
 // Aims well past the end of the swing: a torpedo levels off as it nears its depth.
@@ -37,11 +39,19 @@ const char* side_name(int side) { return side > 0 ? "port" : "starboard"; }
 void circle(Moment& m, int side, float radius_m) {
   // A course so far round that its range is out before it gets there.
   constexpr float kNeverReachedDeg = 57296;
+  m.run.game_steers = false;
   m.write(Field::CourseDeg, m.now.yaw_deg + side * kNeverReachedDeg);
   m.write(Field::TurnRadiusM, radius_m);
-  if (!m.plan.runs_straight) return;
   m.run.check.expected.course_deg.reset();
   m.run.check.expected.circle = Circle{side, radius_m, m.now.run_m, m.now.yaw_deg};
+}
+
+void aim_at(Moment& m, Point target) {
+  constexpr float kDegreesPerRadian = 57.2957795f;
+  // A yaw of 0 is north, and port is positive.
+  const float bearing =
+      std::atan2(m.now.at.x - target.x, target.z - m.now.at.z) * kDegreesPerRadian;
+  steer_to(m, m.now.yaw_deg + std::remainder(bearing - m.now.yaw_deg, 360.0f));
 }
 
 void turn_by(Moment& m, float degrees) { steer_to(m, m.now.course_deg + degrees); }

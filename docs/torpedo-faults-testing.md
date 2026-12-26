@@ -63,6 +63,7 @@ one repeats for all later shots.
 | `circular_run` | Circles to the end of its range. Forms: `at_once` (after 10 m), `later` (after 50 to 500 m) |
 | `turns_back` | Turns round once, then runs straight on |
 | `veers_off` | Turns 10 to 60 degrees once, then runs straight on |
+| `homing_failure` | T IV, T V and T XI only. Forms: `depth` (2 to 4 m too deep or too shallow from the start; it still homes). From 400 m on, instead of homing: `circle`, `veer` (10 to 60 degrees once, then straight on), `own_boat` (homes on your own boat, but keeps its depth, so it passes over one that has dived deep) |
 | `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both` |
 | `surface_runner` | Forms: `flat` runs along the surface; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
 | `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
@@ -92,6 +93,8 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `circular_run_late` | 1.5 | The same from 1 June 1940, and the T VII |
 | `turns_back_early`, `_late` | 0.75 *est.* | As above |
 | `veers_off_early`, `_late` | 0.75 *est.* | As above |
+| `homing_failure_homing` | 5 *est.* | T V, T XI |
+| `homing_failure_t4` | 5 *est.* | T IV |
 | `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I up to 31 May 1940 |
 | `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II up to 31 May 1940 |
 | `erratic_run_late` | 2 *est.* | All of these from 1 June 1940, and the T VII |
@@ -221,7 +224,8 @@ trace files and `ape_act.log`. Typical ones:
 
 The check doesn't see everything:
 
-- A FAT, LUT or homing torpedo steers by itself, so its course isn't checked.
+- A FAT, LUT or homing torpedo steers by itself, so its course isn't checked until a fault
+  takes over the steering. From then on it is.
 - An explosion within 40 m of a ship's hull always counts as a hit.
 - The trace doesn't know the angle of a hit. It gives the angle below which that torpedo
   fails.

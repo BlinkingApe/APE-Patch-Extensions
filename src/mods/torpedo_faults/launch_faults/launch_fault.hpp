@@ -86,6 +86,7 @@ struct LaunchFaultRule {
 extern const LaunchFaultRule kCircularRun;
 extern const LaunchFaultRule kTurnsBack;
 extern const LaunchFaultRule kVeersOff;
+extern const LaunchFaultRule kHomingFailure;
 extern const LaunchFaultRule kErraticRun;
 extern const LaunchFaultRule kSurfaceRunner;
 extern const LaunchFaultRule kTooDeep;

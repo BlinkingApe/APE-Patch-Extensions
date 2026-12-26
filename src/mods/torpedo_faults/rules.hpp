@@ -43,6 +43,7 @@ enum class LaunchFault {
   CircularRun,
   TurnsBack,
   VeersOff,
+  HomingFailure,
   ErraticRun,
   SurfaceRunner,
   TooDeep,
@@ -205,7 +206,7 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
 // -- When a torpedo runs -----------------------------------------------------
 
 struct Point {
-  float x = 0, z = 0;  // metres
+  float x = 0, z = 0;  // metres; z is north
 };
 struct Ship {
   Point centre;
@@ -230,10 +231,11 @@ struct TorpedoState {
   bool magnetic = false;
   bool armed = false;    // it has a pistol and is past the arming distance
   bool touched = false;  // it hit something since the last step and is still there
+  Point at;
+  std::optional<Point> own_boat;  // the player's; empty = there is none any more
 
-  // Filled in only when needs_ships() asks for them.
-  Point position;
-  // Where the game's zero point is. It moves now and then, and every position with it.
+  // Both filled in only when needs_ships() asks for them. The game's zero point moves now
+  // and then, and every position with it.
   double origin_x_m = 0, origin_z_m = 0;
   std::vector<Ship> ships;  // at least those within kShipsWithinM of the torpedo
 };
@@ -285,8 +287,7 @@ struct ShipTrack {
   const void* id = nullptr;
   double x = 0, z = 0;     // when last seen
   bool measuring = false;  // it has moved since it was first seen
-  double from_x = 0, from_z = 0, from_s = 0;  // the last measurement, and moves since
-  int moves = 0;
+  double from_x = 0, from_z = 0, from_s = 0;  // the last measurement
   double speed_ms = 0;
 };
 
@@ -306,6 +307,10 @@ struct RunState {
   bool wake_entered = false;
   std::vector<ShipTrack> tracks;
   const char* set_off_by = nullptr;  // the Situational Fault that made it explode
+  // Whether the game's own steering, a pattern or homing, may run in this step. Once a
+  // fault has taken over it stays off.
+  bool game_steers = true;
+  double aims_again_s = 0;  // when a torpedo that homes on a point takes its next aim
   Hunt hunt;
   Snake snake;
   TorpedoState last;

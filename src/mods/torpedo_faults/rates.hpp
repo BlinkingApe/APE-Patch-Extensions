@@ -27,6 +27,8 @@ struct Rates {
   double turns_back_late = 0.75;  // est.
   double veers_off_early = 0.75;  // est.
   double veers_off_late = 0.75;  // est.
+  double homing_failure_homing = 5;  // est.
+  double homing_failure_t4 = 5;  // est.
   double erratic_run_early_g7a = 7;  // est.
   double erratic_run_early_g7e = 3;  // est.
   double erratic_run_late = 2;  // est.
@@ -90,6 +92,8 @@ constexpr RateKey kRateKeys[] = {
     {"turns_back_late", &Rates::turns_back_late},
     {"veers_off_early", &Rates::veers_off_early},
     {"veers_off_late", &Rates::veers_off_late},
+    {"homing_failure_homing", &Rates::homing_failure_homing},
+    {"homing_failure_t4", &Rates::homing_failure_t4},
     {"erratic_run_early_g7a", &Rates::erratic_run_early_g7a},
     {"erratic_run_early_g7e", &Rates::erratic_run_early_g7e},
     {"erratic_run_late", &Rates::erratic_run_late},

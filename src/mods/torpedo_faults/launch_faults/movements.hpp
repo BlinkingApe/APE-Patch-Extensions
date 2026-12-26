@@ -6,8 +6,9 @@
 // Each writes to the torpedo and tells the self-check what to expect. The caller
 // decides when, and writes the trace row.
 //
-// The game's own steering still runs afterwards: a pattern or homing torpedo may set
-// its course again. So the self-check watches the course of a straight runner only.
+// Whatever sets a course here also stops the game's own steering, a pattern or homing,
+// for the rest of the run: that would set the course again. From then on the self-check
+// watches the course of these torpedoes, too. A change of depth leaves it running.
 
 #include <string>
 
@@ -22,6 +23,9 @@ const char* side_name(int side);  // "port"
 
 // Circles from here to the end of its range.
 void circle(Moment& m, int side, float radius_m);
+// Aims at that point, going the short way round. Aim again to follow it, or to come back
+// after passing it.
+void aim_at(Moment& m, Point target);
 // Turns by this much from the course it is steering, port being positive, and runs on.
 void turn_by(Moment& m, float degrees);
 
