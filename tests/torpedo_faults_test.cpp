@@ -14,6 +14,7 @@
 #include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/loaded_torpedo.hpp"
+#include "mods/torpedo_faults/magnetic_pistol.hpp"
 #include "mods/torpedo_faults/rates.hpp"
 #include "mods/torpedo_faults/report.hpp"
 #include "mods/torpedo_faults/rules.hpp"
@@ -21,6 +22,7 @@
 #include "mods/torpedo_faults/shot_table.hpp"
 #include "mods/torpedo_faults/text_file.hpp"
 #include "mods/torpedo_faults/trace.hpp"
+#include "mods/torpedo_faults/tube_blocks.hpp"
 
 namespace tf = ape::torpedo_faults;
 using tf::LaunchFault;
@@ -171,7 +173,9 @@ TEST_CASE("the player's rate and the propulsion group apply to a dead torpedo") 
   s.multiplier = 3.0f;
   CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == doctest::Approx(9));
   s.multiplier = 100.0f;
-  CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 100);
+  tf::Rates only_dead;  // the propulsion group's other fault would halve its share
+  only_dead.launch_failure_late = 0;
+  CHECK(dead_chance(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T2), nullptr, only_dead)) == 100);
   s.propulsion = 0;
   CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 0);
   CHECK(dead_pct(s, shot_of(TorpedoType::T2)) == 0);
@@ -188,9 +192,13 @@ TEST_CASE("the launch faults lie in the order of the PRD's table") {
          std::vector<LaunchFault>{LaunchFault::CircularRun, LaunchFault::TurnsBack,
                                   LaunchFault::VeersOff, LaunchFault::ErraticRun,
                                   LaunchFault::SurfaceRunner, LaunchFault::TooDeep,
-                                  LaunchFault::DeadTorpedo}));
+                                  LaunchFault::Premature, LaunchFault::DeadTorpedo,
+                                  LaunchFault::LaunchFailure}));
   CHECK((faults(TorpedoType::T5) ==
-         std::vector<LaunchFault>{LaunchFault::SurfaceRunner, LaunchFault::DeadTorpedo}));
+         std::vector<LaunchFault>{LaunchFault::SurfaceRunner, LaunchFault::Premature,
+                                  LaunchFault::DeadTorpedo, LaunchFault::LaunchFailure}));
+  REQUIRE(faults(TorpedoType::T7).size() == 9);
+  CHECK(faults(TorpedoType::T7).back() == LaunchFault::StopsEarly);
 }
 
 TEST_CASE("launch chances that add up to more than 100% shrink in proportion") {
@@ -327,6 +335,70 @@ TEST_CASE("a forced fault ignores its chance and its group") {
   CHECK(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T5), &none).launch == LaunchFault::None);
 }
 
+// -- failure to launch, and stopping early -----------------------------------
+
+TEST_CASE("failure to launch and stopping early: their chance for each type and period") {
+  const tf::Date last_early = {1940, 5, 31}, first_late = {1940, 6, 1};
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double launch_failure, stops_early;  // -1 = can't happen
+  } expected[] = {
+      {TorpedoType::T1, last_early, 1, -1},    {TorpedoType::T1, first_late, 1, -1},
+      {TorpedoType::T2, last_early, 1, -1},    {TorpedoType::T3, first_late, 1, -1},
+      {TorpedoType::Fat1, first_late, 1, -1},  {TorpedoType::Fat2, first_late, 1, -1},
+      {TorpedoType::Lut1, first_late, 1, -1},  {TorpedoType::Lut2, first_late, 1, -1},
+      {TorpedoType::T4, first_late, 5.2, -1},  {TorpedoType::T5, first_late, 5.2, -1},
+      {TorpedoType::T11, first_late, 5.2, -1}, {TorpedoType::T7, last_early, 1, 31},
+      {TorpedoType::T7, first_late, 1, 31},
+  };
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    tf::Settings s = tf::kDefaultSettings;
+    const tf::Plan plan = order(s, 1, 1, in);
+    CHECK(chance_of(plan, LaunchFault::LaunchFailure) == doctest::Approx(e.launch_failure));
+    CHECK(chance_of(plan, LaunchFault::StopsEarly) == doctest::Approx(e.stops_early));
+    s.propulsion = 0;
+    const tf::Plan off = order(s, 1, 1, in);
+    CHECK(share_of(off, LaunchFault::LaunchFailure)->off);
+    CHECK((e.stops_early < 0 || share_of(off, LaunchFault::StopsEarly)->off));
+  }
+}
+
+TEST_CASE("G7a and G7e: the launch faults add up to the PRD's totals, too deep left out") {
+  const auto total = [](TorpedoType type, tf::Date date, bool magnetic) {
+    tf::ShotInputs in = shot_of(type);
+    in.date = date;
+    in.magnetic = magnetic;
+    in.set_depth_m = 5;
+    double sum = 0;
+    for (const tf::LaunchChance& c : order(tf::kDefaultSettings, 1, 1, in).chances)
+      if (c.fault != LaunchFault::TooDeep) sum += c.pct;
+    return sum;
+  };
+  const tf::Date early = {1940, 5, 15}, late = {1941, 6, 15};
+  CHECK(total(TorpedoType::T1, early, false) == doctest::Approx(18));
+  CHECK(total(TorpedoType::T1, early, true) == doctest::Approx(28));
+  CHECK(total(TorpedoType::T2, early, false) == doctest::Approx(14));
+  CHECK(total(TorpedoType::T2, early, true) == doctest::Approx(24));
+  CHECK(total(TorpedoType::T1, late, false) == doctest::Approx(13));
+  CHECK(total(TorpedoType::T2, late, false) == doctest::Approx(13));
+}
+
+TEST_CASE("many shots fail to launch or stop early as often as their chances say") {
+  const auto pct = [](TorpedoType type, LaunchFault fault) {
+    const int shots = 40000;
+    int n = 0;
+    for (int i = 1; i <= shots; ++i)
+      n += order(tf::kDefaultSettings, 3, i, shot_of(type)).launch == fault;
+    return 100.0 * n / shots;
+  };
+  CHECK(pct(TorpedoType::T5, LaunchFault::LaunchFailure) == doctest::Approx(5.2).epsilon(0.06));
+  CHECK(pct(TorpedoType::T7, LaunchFault::StopsEarly) == doctest::Approx(31).epsilon(0.03));
+}
+
 // -- circular runs, turning back, veering off and erratic runs ---------------
 
 TEST_CASE("the course faults and the erratic run: their chance for each type and period") {
@@ -405,6 +477,182 @@ TEST_CASE("circling and turning belong to the Course group, erratic runs to Dept
   CHECK(chance_of(plan, LaunchFault::VeersOff) == doctest::Approx(2.25));
   CHECK(chance_of(plan, LaunchFault::ErraticRun) == 0);
   CHECK(share_of(plan, LaunchFault::ErraticRun)->off);
+}
+
+// -- the magnetic pistol: withdrawn, and prematures --------------------------
+
+namespace {
+
+tf::ShotInputs magnetic(TorpedoType type, tf::Date date, float speed_kn = 30, float wind_ms = 0) {
+  tf::ShotInputs in = shot_of(type);
+  in.magnetic = true;
+  in.date = date;
+  in.speed_kn = speed_kn;
+  in.wind_ms = wind_ms;
+  return in;
+}
+double premature_chance(const tf::ShotInputs& in) {
+  return chance_of(order(tf::kDefaultSettings, 1, 1, in), LaunchFault::Premature);
+}
+
+}  // namespace
+
+TEST_CASE("the magnetic pistol is withdrawn on these days, by type and speed") {
+  const struct {
+    tf::Date date;
+    bool g7a, g7a_fast, g7e;
+  } expected[] = {
+      {{1939, 9, 1}, false, false, false},   {{1939, 10, 1}, false, false, false},
+      {{1939, 10, 2}, true, true, false},    {{1939, 10, 17}, true, true, false},
+      {{1939, 10, 18}, true, true, true},    {{1939, 11, 7}, true, true, true},
+      {{1939, 11, 8}, false, true, false},   {{1940, 5, 31}, false, true, false},
+      {{1940, 6, 1}, true, true, true},      {{1942, 11, 30}, true, true, true},
+      {{1942, 12, 1}, true, true, false},    {{1943, 7, 31}, true, true, false},
+      {{1943, 8, 1}, false, false, false},   {{1945, 5, 1}, false, false, false},
+  };
+  const auto withdrawn = [](TorpedoType type, tf::Date date, float speed_kn) {
+    return order(tf::kDefaultSettings, 1, 1, magnetic(type, date, speed_kn)).magnetic_withdrawn;
+  };
+  for (const auto& e : expected) {
+    CAPTURE(e.date.year);
+    CAPTURE(e.date.month);
+    CAPTURE(e.date.day);
+    for (const TorpedoType type : {TorpedoType::T1, TorpedoType::Fat1, TorpedoType::Lut1}) {
+      CHECK(withdrawn(type, e.date, 30) == e.g7a);
+      CHECK(withdrawn(type, e.date, 40) == e.g7a);
+      CHECK(withdrawn(type, e.date, 44) == e.g7a_fast);
+    }
+    for (const TorpedoType type :
+         {TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat2, TorpedoType::Lut2})
+      CHECK(withdrawn(type, e.date, 30) == e.g7e);
+    for (const TorpedoType type :
+         {TorpedoType::T4, TorpedoType::T5, TorpedoType::T11, TorpedoType::T7})
+      CHECK_FALSE(withdrawn(type, e.date, 44));
+  }
+}
+
+TEST_CASE("the withdrawal follows the pistol group and 'Dud torpedoes', not the rate") {
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1941, 1, 1});
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 0.1f;
+  CHECK(order(s, 1, 1, in).magnetic_withdrawn);
+  s.pistol = 0;
+  CHECK_FALSE(order(s, 1, 1, in).magnetic_withdrawn);
+  s.pistol = 1;
+  in.dud_torpedoes_on = false;
+  CHECK_FALSE(order(s, 1, 1, in).magnetic_withdrawn);
+}
+
+TEST_CASE("premature: its chance by type, date and weather, none while withdrawn") {
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    float speed_kn, wind_ms;
+    double pct;  // -1 = can't happen
+  } expected[] = {
+      {TorpedoType::T1, {1939, 10, 1}, 44, 0, 10},   {TorpedoType::T1, {1939, 10, 2}, 30, 0, 0},
+      {TorpedoType::T1, {1939, 11, 8}, 30, 0, 10},   {TorpedoType::T1, {1939, 11, 8}, 44, 0, 0},
+      {TorpedoType::T2, {1939, 10, 17}, 30, 15, 10}, {TorpedoType::T2, {1939, 10, 18}, 30, 0, 0},
+      {TorpedoType::T2, {1940, 5, 31}, 30, 0, 10},   {TorpedoType::T2, {1940, 6, 1}, 30, 0, 0},
+      {TorpedoType::T2, {1942, 11, 30}, 30, 15, 0},  {TorpedoType::T2, {1942, 12, 1}, 30, 10, 1},
+      {TorpedoType::T3, {1942, 12, 1}, 30, 10.1f, 6}, {TorpedoType::Fat2, {1943, 7, 31}, 30, 10.1f, 6},
+      {TorpedoType::T3, {1943, 8, 1}, 30, 10.1f, 1}, {TorpedoType::Lut2, {1944, 6, 1}, 30, 0, 1},
+      {TorpedoType::Fat1, {1943, 7, 31}, 30, 15, 0}, {TorpedoType::Fat1, {1943, 8, 1}, 30, 15, 3},
+      {TorpedoType::Lut1, {1944, 6, 1}, 44, 0, 3},   {TorpedoType::T5, {1943, 10, 1}, 24.5f, 15, 2},
+      {TorpedoType::T11, {1945, 1, 1}, 24.5f, 0, 2}, {TorpedoType::T4, {1943, 7, 1}, 20, 15, -1},
+      {TorpedoType::T7, {1944, 6, 1}, 45, 15, -1},
+  };
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    CAPTURE(e.date.year);
+    CAPTURE(e.date.month);
+    CAPTURE(e.date.day);
+    tf::ShotInputs in = magnetic(e.type, e.date, e.speed_kn, e.wind_ms);
+    CHECK(premature_chance(in) == doctest::Approx(e.pct));
+    // Set to impact, only a homing torpedo can still do it.
+    in.magnetic = false;
+    const bool homing = e.type == TorpedoType::T5 || e.type == TorpedoType::T11;
+    CHECK(premature_chance(in) == doctest::Approx(homing || e.pct < 0 ? e.pct : 0));
+  }
+}
+
+TEST_CASE("premature: the trace says when rough weather raised its chance") {
+  const auto note = [](float wind_ms) {
+    const tf::ShotInputs in = magnetic(TorpedoType::T3, {1943, 1, 1}, 30, wind_ms);
+    return line_of(tf::order_rows(1, 1, in, order(tf::kDefaultSettings, 1, 1, in)), "premature");
+  };
+  CHECK(note(15) == "1\t0.00\tnote\tpremature\t\t\t\trough weather 6%\n");
+  CHECK(note(5).find("\tlaunch\tpremature\t1.00\t") != std::string::npos);
+}
+
+TEST_CASE("no explosion under the keel: 7% early, 2% late, G7a and G7e only") {
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double pct;
+  } expected[] = {{TorpedoType::T1, {1940, 5, 31}, 7},   {TorpedoType::T1, {1940, 6, 1}, 2},
+                  {TorpedoType::T2, {1940, 5, 31}, 7},   {TorpedoType::T2, {1940, 6, 1}, 2},
+                  {TorpedoType::Lut2, {1944, 6, 1}, 2}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    CAPTURE(e.pct);
+    const tf::ShotInputs in = magnetic(e.type, e.date);
+    int fail = 0;
+    const int shots = 40000;
+    for (int i = 1; i <= shots; ++i) fail += order(tf::kDefaultSettings, 9, i, in).no_keel_explosion;
+    CHECK(100.0 * fail / shots == doctest::Approx(e.pct).epsilon(0.1));
+    CHECK(order(tf::kDefaultSettings, 9, 1, in).keel_pct == doctest::Approx(e.pct));
+    tf::Settings s = tf::kDefaultSettings;
+    s.multiplier = 3;
+    CHECK(order(s, 9, 1, in).keel_pct == doctest::Approx(3 * e.pct));
+    s.pistol = 0;
+    CHECK(order(s, 9, 1, in).keel_pct == 0);
+  }
+  const tf::Forced forced = [] {
+    tf::Forced f;
+    REQUIRE(tf::add_fault_named("no_keel_explosion", f));
+    return f;
+  }();
+  for (const TorpedoType type :
+       {TorpedoType::T4, TorpedoType::T5, TorpedoType::T11, TorpedoType::T7}) {
+    const tf::ShotInputs in = magnetic(type, {1944, 6, 1});
+    const tf::Plan plan = tf::order_shot(tf::kDefaultSettings, 1, 1, in, &forced);
+    CHECK_FALSE(plan.no_keel_explosion);
+    CHECK(line_of(tf::order_rows(1, 1, in, plan), "not_possible").find("no_keel_explosion") !=
+          std::string::npos);
+    CHECK(line_of(tf::order_rows(1, 1, in, plan), "no_keel_explosion").empty());
+  }
+}
+
+TEST_CASE("the roll for the keel explosion has its line, rolled, forced or switched off") {
+  const tf::ShotInputs in = magnetic(TorpedoType::T2, {1940, 1, 1});
+  tf::Plan plan = order(tf::kDefaultSettings, 1, 1, in);
+  plan.keel_rolled = 6.5;
+  plan.no_keel_explosion = true;
+  CHECK(line_of(tf::order_rows(1, 1, in, plan), "no_keel_explosion") ==
+        "1\t0.00\troll\tno_keel_explosion\t7.00\t6.50\tyes\twon't explode under a ship\n");
+  plan.no_keel_explosion = false;
+  CHECK(line_of(tf::order_rows(1, 1, in, plan), "no_keel_explosion") ==
+        "1\t0.00\troll\tno_keel_explosion\t7.00\t6.50\tno\tworks\n");
+  tf::Forced none;
+  CHECK(line_of(tf::order_rows(1, 1, in, tf::order_shot(tf::kDefaultSettings, 1, 1, in, &none)),
+                "no_keel_explosion")
+            .find("\t7.00\tforced\tno\t") != std::string::npos);
+  tf::Settings s = tf::kDefaultSettings;
+  s.pistol = 0;
+  CHECK(line_of(tf::order_rows(1, 1, in, order(s, 1, 1, in)), "no_keel_explosion")
+            .find("roll\tno_keel_explosion\toff\t") != std::string::npos);
+}
+
+TEST_CASE("the trace notes a magnetic pistol that is withdrawn") {
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1942, 6, 15});
+  const auto note = [&in] {
+    return line_of(tf::order_rows(1, 1, in, order(tf::kDefaultSettings, 1, 1, in)),
+                   "magnetic_pistol");
+  };
+  CHECK(note() == "1\t0.00\tnote\tmagnetic_pistol\t\t\t\twithdrawn on this date: works as impact\n");
+  in.magnetic = false;
+  CHECK(note().empty());
 }
 
 // -- depth: the normal error -------------------------------------------------
@@ -852,12 +1100,12 @@ TEST_CASE("the dud's row says how it was rolled and below which angle it fails")
   tf::Plan plan = order(tf::kDefaultSettings, 1, 1, in);
   plan.dud_rolled = 40;
   plan.fails_below_deg = 21;
-  CHECK(tf::table_line(tf::order_rows(1, 1, in, plan).back()) ==
+  CHECK(line_of(tf::order_rows(1, 1, in, plan), "dud") ==
         "1\t0.00\troll\tdud\t\t40.00\t\tfails if it hits below 21 degrees "
         "(below 10: 100.00%, 21: 75.00%, 50: 33.00%, 90: 5.00%)\n");
   const tf::Forced dud = {LaunchFault::DeadTorpedo, true};
-  const tf::TraceRow forced =
-      tf::order_rows(1, 1, in, tf::order_shot(tf::kDefaultSettings, 1, 1, in, &dud)).back();
+  const tf::TraceRow forced = row_of(
+      tf::order_rows(1, 1, in, tf::order_shot(tf::kDefaultSettings, 1, 1, in, &dud)), "roll", "dud");
   CHECK(forced.rolled == "forced");
 }
 
@@ -958,6 +1206,7 @@ struct Torpedo {
   };
   std::vector<Written> writes;
   float dive_limit_deg = 3;
+  bool exploded = false;    // because a fault set it off
   float stuck_at_m = -100;  // it goes to this depth whatever it is steered to
   std::vector<tf::TraceRow> rows;
 
@@ -971,6 +1220,7 @@ struct Torpedo {
   }
 
   void one_step() {
+    t.arming_m = arming_m;
     t.armed = t.speed_kn > 0 && t.run_m > arming_m;
     const tf::TorpedoState before = t;
     const bool first = !run.launched;
@@ -979,12 +1229,14 @@ struct Torpedo {
     rows.insert(rows.end(), r.rows.begin(), r.rows.end());
     for (const tf::Write& w : r.writes) {
       if (!first) writes.push_back({w, before, t_s});
+      if (w.field == tf::Field::Magnetic) t.magnetic = w.value != 0;  // no fault: the date
       if (!obeys) continue;
       if (w.field == tf::Field::RangeM) t.range_m = w.value;
       if (w.field == tf::Field::SetDepthM) t.set_depth_m = w.value;
       if (w.field == tf::Field::DiveLimitDeg) dive_limit_deg = w.value;
       if (w.field == tf::Field::CourseDeg) t.course_deg = w.value;
       if (w.field == tf::Field::TurnRadiusM) turn_radius_m = w.value;
+      if (w.field == tf::Field::ExplodeNow) exploded = true;
     }
   }
   std::vector<Written> written_to(tf::Field field) const {
@@ -993,9 +1245,9 @@ struct Torpedo {
       if (w.write.field == field) out.push_back(w);
     return out;
   }
-  // Runs until its run is `to_m` metres.
+  // Runs until its run is `to_m` metres, or it explodes.
   Torpedo& go(float to_m) {
-    while (t.run_m < to_m) {
+    while (t.run_m < to_m && !exploded) {
       one_step();
       move();
     }
@@ -1005,6 +1257,7 @@ struct Torpedo {
   Torpedo& go_to_range() {
     one_step();
     go(t.range_m + 0.5f);
+    if (exploded) return *this;
     t.speed_kn = 0;
     for (int i = 0; i < 30; ++i) {
       t.depth_m += 1;
@@ -1200,6 +1453,40 @@ struct Spread {
 
 }  // namespace
 
+TEST_CASE("a T VII that stops early does so at 20 to 90% of its range") {
+  Spread parts;
+  for (int shot = 1; shot <= 2000; ++shot) {
+    const tf::Plan plan = forced_plan("stops_early", shot, TorpedoType::T7);
+    tf::RunState run;
+    tf::TorpedoState start = at(0, 45, 4);
+    start.range_m = 8000;
+    parts.add(written(tf::step(shot, plan, run, start, 0.05f), tf::Field::RangeM) / 8000);
+  }
+  CHECK(parts.covers(0.2, 0.9));
+}
+
+TEST_CASE("self-check: stopping early is ok, running on to the full range is not") {
+  const tf::Plan plan = forced_plan("stops_early", 1, TorpedoType::T7);
+  Torpedo stops(plan);
+  stops.t.range_m = 8000;
+  CHECK(ok(stops.go_to_range().end(9000)));
+  CHECK(stops.t.run_m < 0.92f * 8000);
+  Torpedo runs_on(plan);
+  runs_on.obeys = false;
+  runs_on.dt_s = 0.25f;
+  CHECK(mismatch(runs_on.go_to_range().end(9000), "still running after"));
+}
+
+TEST_CASE("stopping early: the trace says where; other types can't be made to") {
+  Torpedo t(forced_plan("stops_early", 1, TorpedoType::T7));
+  t.one_step();
+  const std::string detail = row_of(t.rows, "did", "stops_early").detail;
+  CHECK(detail == tf::text("range cut from 5000 to %.0f m", t.t.range_m));
+  const tf::Plan t5 = forced_plan("stops_early", 1, TorpedoType::T5);
+  CHECK(t5.launch == LaunchFault::None);
+  CHECK(t5.not_possible == std::vector<std::string>{"stops_early"});
+}
+
 TEST_CASE("circular run: half start at 10 m, half at 50 to 500 m; to either side, radius 95 to 170 m") {
   int at_once = 0;
   Spread later, radius, side;
@@ -1256,6 +1543,203 @@ TEST_CASE("circular run: it circles to the end of its range, and the self-check 
     wide.go(520).turn_radius_m *= 1.5f;
     CHECK(mismatch(wide.go_to_range().end(300), "circle"));
   }
+}
+
+// -- prematures
+
+namespace {
+
+// Where torpedoes with a premature explode, for many shots with this much time to
+// their target.
+Spread premature_runs(float to_target_s, float arming_m, float range_m = 5000,
+                      bool locked = true) {
+  Spread runs;
+  for (int shot = 1; shot <= 150; ++shot) {
+    Torpedo t(forced_plan("premature", shot));
+    t.dt_s = 0.1f;
+    t.arming_m = arming_m;
+    t.t.range_m = range_m;
+    t.t.to_target_s = to_target_s;
+    t.plan.target_locked = locked;
+    t.go_to_range();
+    REQUIRE(t.exploded);
+    REQUIRE(ok(t.end(3000)));
+    runs.add(t.t.run_m);
+  }
+  return runs;
+}
+
+}  // namespace
+
+TEST_CASE("premature: between arming and 90% of the way to the target") {
+  // In the game 30 knots are 15.45 m/s, so 100 s are 1545 m, and 90% of that is 1390 m.
+  CHECK(premature_runs(100, 250).covers(250, 1391));
+}
+
+TEST_CASE("premature: without a usable time to the target, up to 60% of the range") {
+  CHECK(premature_runs(0, 250).covers(250, 3002));
+  CHECK(premature_runs(-5, 250).covers(250, 3002));
+  CHECK(premature_runs(400, 250).covers(250, 3002));  // 6170 m: it never gets there
+  CHECK(premature_runs(0, 150, 1000).covers(150, 602));
+  // Without a target locked, the time is only what the dials were left at.
+  CHECK(premature_runs(31, 250, 5000, false).covers(250, 3002));
+}
+
+TEST_CASE("premature: with the target nearer than the arming distance, just after arming") {
+  for (const float to_target_s : {10.0f, 17.0f}) {  // 154 m; 262 m, but 90% of that is 236 m
+    const Spread runs = premature_runs(to_target_s, 250);
+    CHECK(runs.low > 250);
+    CHECK(runs.high < 254);
+  }
+}
+
+TEST_CASE("premature: switched to impact after the order, a G7a or G7e drops it") {
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T2, TorpedoType::T5}) {
+    CAPTURE(tf::type_name(type));
+    Torpedo t(forced_plan("premature", 1, type));
+    t.dt_s = 0.1f;
+    t.t.magnetic = false;
+    t.go_to_range();
+    const bool homing = type == TorpedoType::T5;  // its pistol has no such setting
+    CHECK(t.exploded == homing);
+    CHECK(ok(t.end(3000)));
+    CHECK(result_of(t.plan, t.run).name == (homing ? "premature" : "none"));
+    if (!homing)
+      CHECK(line_of(t.rows, "premature") ==
+            "1\t0.00\tdid\tpremature\t\t\t\tdropped: the pistol is set to impact\n");
+  }
+}
+
+TEST_CASE("premature: switched to magnetic after the order, a torpedo gets none") {
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 3;
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1940, 1, 1});
+  int while_magnetic = 0;
+  for (int shot = 1; shot <= 500; ++shot) {
+    in.magnetic = true;
+    while_magnetic += order(s, 1, shot, in).launch == LaunchFault::Premature;
+    in.magnetic = false;
+    REQUIRE(order(s, 1, shot, in).launch != LaunchFault::Premature);
+  }
+  CHECK(while_magnetic > 100);
+}
+
+// -- the magnetic pistol while a torpedo runs
+
+namespace {
+
+// Fired as set, on this date; its later writes to the magnetic part count too.
+Torpedo fired_with(const char* fault, tf::Date date, bool set_to_magnetic = true,
+                   TorpedoType type = TorpedoType::T2) {
+  const tf::Forced forced =
+      *tf::parse_text_file(std::string("[Trace]\nFaultTrace=1\nForceFaults=") + fault).options.forced(1);
+  Torpedo t(tf::order_shot(tf::kDefaultSettings, 21, 1, magnetic(type, date), &forced));
+  t.dt_s = 0.1f;
+  t.t.magnetic = set_to_magnetic;
+  t.go(400);
+  return t;
+}
+const tf::Date kInUse = {1940, 1, 1}, kWithdrawn = {1941, 1, 1};
+
+}  // namespace
+
+TEST_CASE("a withdrawn magnetic pistol is switched off at the launch, and the torpedo hits as usual") {
+  const Torpedo t = fired_with("none", kWithdrawn);
+  CHECK_FALSE(t.t.magnetic);
+  CHECK(line_of(t.rows, "magnetic_pistol") ==
+        "1\t0.00\tdid\tmagnetic_pistol\t\t\t\twithdrawn: explodes only on contact\n");
+  CHECK(ok(t.end(8)));
+  CHECK(result_of(t.plan, t.run).name == "none");
+}
+
+TEST_CASE("without its keel explosion a torpedo loses only the magnetic part") {
+  Torpedo t = fired_with("no_keel_explosion", kInUse);
+  CHECK_FALSE(t.t.magnetic);
+  CHECK(line_of(t.rows, "no_keel_explosion") ==
+        "1\t0.00\tdid\tno_keel_explosion\t\t\t\tmagnetic part off: explodes only on contact\n");
+  // Its chances of a dud are untouched, so it explodes on contact.
+  CHECK(t.plan.fails_below_deg == 0);
+  CHECK(ok(t.end(8)));
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("the magnetic part stays as it is without a fault, or when set to impact") {
+  CHECK(fired_with("none", kInUse).t.magnetic);
+  for (const char* fault : {"none", "no_keel_explosion"})
+    for (const tf::Date date : {kInUse, kWithdrawn}) {
+      const Torpedo t = fired_with(fault, date, false);
+      CHECK_FALSE(t.t.magnetic);
+      CHECK(line_of(t.rows, "magnetic_pistol").empty());
+      CHECK(line_of(t.rows, "no_keel_explosion").empty());
+    }
+  for (const TorpedoType type : {TorpedoType::T4, TorpedoType::T5})
+    CHECK(fired_with("none", kWithdrawn, true, type).t.magnetic);
+}
+
+TEST_CASE("self-check: a magnetic part that stays on although it was switched off is not ok") {
+  Torpedo t = fired_with("none", kWithdrawn);
+  t.t.magnetic = true;
+  CHECK(mismatch(t.go(500).end(8), "its magnetic pistol is on"));
+}
+
+TEST_CASE("a forced premature explodes on a withdrawn date too, even with a dud planned") {
+  Torpedo t = fired_with("premature+dud", kWithdrawn);
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("which pistols count as magnetic") {
+  const auto counts = [](const Torpedo& t) { return tf::counts_as_magnetic(t.plan, t.run); };
+  CHECK(counts(fired_with("none", kInUse)));
+  CHECK(counts(fired_with("no_keel_explosion", kInUse)));  // still set to it
+  CHECK_FALSE(counts(fired_with("none", kInUse, false)));
+  CHECK_FALSE(counts(fired_with("none", kWithdrawn)));
+  CHECK_FALSE(counts(fired_with("none", kInUse, true, TorpedoType::T4)));
+  CHECK(counts(fired_with("none", kInUse, true, TorpedoType::T7)));
+}
+
+TEST_CASE("premature: the trace says where it will explode, and that it does") {
+  Torpedo t(forced_plan("premature", 3));
+  t.plan.target_locked = true;
+  t.t.to_target_s = 100;
+  t.go_to_range();
+  std::vector<std::string> said;
+  for (const tf::TraceRow& r : t.rows)
+    if (r.name == "premature") said.push_back(r.detail);
+  REQUIRE(said.size() == 2);
+  CHECK(said[0].find(" m of run (arms after 250 m, target at 1545 m)") != std::string::npos);
+  CHECK(said[1].find("explodes at ") == 0);
+  const tf::TraceRow result = result_of(t.plan, t.run);
+  CHECK(result.name == "premature");
+  CHECK(result.detail.find("exploded: run ") == 0);
+}
+
+TEST_CASE("premature: the trace says why it goes by the range") {
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1940, 1, 1});
+  tf::Forced premature;
+  premature.launch = LaunchFault::Premature;
+  const auto said = [&](bool locked, float to_target_s) {
+    in.target_locked = locked;
+    Torpedo t(tf::order_shot(tf::kDefaultSettings, 1, 1, in, &premature));
+    t.t.to_target_s = to_target_s;
+    return line_of(t.go(1).rows, "premature");
+  };
+  CHECK(said(false, 31).find("(arms after 250 m, no target locked)") != std::string::npos);
+  CHECK(said(true, 400).find("(arms after 250 m, target out of range)") != std::string::npos);
+  CHECK(said(true, 0).find("(arms after 250 m, time to target unknown)") != std::string::npos);
+}
+
+TEST_CASE("premature: a hit before that is an ordinary hit") {
+  Torpedo t(forced_plan("premature", 1));
+  t.t.to_target_s = 300;
+  t.go(260);
+  REQUIRE_FALSE(t.exploded);
+  CHECK(ok(t.end(8)));
+}
+
+TEST_CASE("self-check: a premature that doesn't explode is not ok") {
+  Torpedo t(forced_plan("premature", 1));
+  t.obeys = false;
+  CHECK(mismatch(t.go_to_range().end(3000), "was to explode"));
 }
 
 TEST_CASE("turns back and veers off: one turn at 100 to 1500 m, to either side, then straight on") {
@@ -1734,6 +2218,120 @@ TEST_CASE("the shots of a salvo share its number, and each has its own") {
   for (int i = 0; i < 4; ++i) CHECK(table.find(&t[i])->number == i + 1);
 }
 
+TEST_CASE("a salvo keeps its number when its first shots don't leave the tube") {
+  tf::Salvos salvos;
+  const bool salvo = true, single = false;
+  CHECK(salvos.begins(salvo, 0, 1, 1000));
+  salvos.refused();
+  CHECK_FALSE(salvos.begins(salvo, 0, 2, 1000));  // the game still counts 0 fired
+  salvos.refused();
+  CHECK_FALSE(salvos.begins(salvo, 0, 4, 1000));
+  CHECK_FALSE(salvos.begins(salvo, 1, 5, 1000));
+  // One after it in the same second, whose first tube comes later.
+  CHECK(salvos.begins(salvo, 0, 6, 1000));
+  salvos.refused();
+  // The tubes go in order, so an earlier one, or one a second later, is a new salvo.
+  CHECK(salvos.begins(salvo, 0, 6, 1000));
+  salvos.refused();
+  CHECK(salvos.begins(salvo, 0, 7, 1001));
+  salvos.refused();
+  CHECK(salvos.begins(single, 0, 8, 1001));
+  salvos.refused();
+  CHECK(salvos.begins(salvo, 0, 9, 1001));
+}
+
+// -- the block after a failure to launch -------------------------------------
+
+namespace {
+
+tf::ShotInputs ordered_at(tf::Date date, int hour, int minute, int second) {
+  tf::ShotInputs in;
+  in.date = date;
+  in.time_of_day_s = hour * 3600 + minute * 60 + second;
+  return in;
+}
+
+}  // namespace
+
+TEST_CASE("a failure to launch blocks its torpedo for 2 to 5 minutes; no other shot blocks") {
+  Spread seconds;
+  for (int shot = 1; shot <= 2000; ++shot) seconds.add(forced_plan("launch_failure", shot).blocked_s);
+  CHECK(seconds.covers(120, 300));
+  CHECK(forced_plan("none", 1).blocked_s == 0);
+  CHECK(forced_plan("dead_torpedo", 1).blocked_s == 0);
+}
+
+TEST_CASE("the block holds for its time and for its torpedo only") {
+  const int torpedo[2] = {};
+  tf::TubeBlocks blocks;
+  CHECK(blocks.left_s(&torpedo[0], 5000) == 0);
+  blocks.start(&torpedo[0], 5000, 180);
+  CHECK(blocks.left_s(&torpedo[0], 5000) == 180);
+  CHECK(blocks.left_s(&torpedo[0], 5179) == 1);
+  CHECK(blocks.left_s(&torpedo[1], 5000) == 0);
+  CHECK(blocks.left_s(&torpedo[0], 5180) == 0);
+  blocks.start(&torpedo[0], 6000, 120);  // and it can fail again
+  CHECK(blocks.left_s(&torpedo[0], 6100) == 20);
+  CHECK(blocks.left_s(&torpedo[0], 6120) == 0);
+}
+
+TEST_CASE("several torpedoes can be blocked at once, each for its own time") {
+  const int torpedo[2] = {};
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo[0], 1000, 120);
+  blocks.start(&torpedo[1], 1060, 300);
+  CHECK(blocks.left_s(&torpedo[0], 1100) == 20);
+  CHECK(blocks.left_s(&torpedo[1], 1100) == 260);
+  CHECK(blocks.left_s(&torpedo[0], 1200) == 0);
+  CHECK(blocks.left_s(&torpedo[1], 1200) == 160);
+}
+
+TEST_CASE("a torpedo's block goes with it, and one from another game doesn't count") {
+  const int torpedo = 0;
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo, 1000, 300);
+  blocks.drop(&torpedo);  // the next torpedo can have the same address
+  CHECK(blocks.left_s(&torpedo, 1001) == 0);
+  blocks.start(&torpedo, 1000, 300);
+  CHECK(blocks.left_s(&torpedo, 999) == 0);  // the clock went back: a save was loaded
+}
+
+TEST_CASE("the block follows the game's date and clock, across midnight, months and years") {
+  const struct {
+    tf::ShotInputs from, to;
+    std::int64_t seconds;
+  } spans[] = {
+      {ordered_at({1942, 6, 15}, 13, 0, 0), ordered_at({1942, 6, 15}, 13, 2, 5), 125},
+      {ordered_at({1942, 6, 15}, 23, 59, 0), ordered_at({1942, 6, 16}, 0, 1, 0), 120},
+      {ordered_at({1942, 4, 30}, 23, 59, 59), ordered_at({1942, 5, 1}, 0, 0, 0), 1},
+      {ordered_at({1939, 12, 31}, 23, 58, 0), ordered_at({1940, 1, 1}, 0, 1, 0), 180},
+      {ordered_at({1940, 2, 28}, 23, 59, 0), ordered_at({1940, 3, 1}, 0, 0, 0), 86460},
+      {ordered_at({1943, 2, 28}, 23, 59, 0), ordered_at({1943, 3, 1}, 0, 0, 0), 60},
+  };
+  for (const auto& s : spans) {
+    CAPTURE(s.from.date.day);
+    CHECK(tf::game_seconds(s.to) - tf::game_seconds(s.from) == s.seconds);
+  }
+  const int torpedo = 0;
+  tf::TubeBlocks blocks;
+  blocks.start(&torpedo, tf::game_seconds(ordered_at({1942, 6, 15}, 23, 58, 30)), 200);
+  CHECK(blocks.left_s(&torpedo, tf::game_seconds(ordered_at({1942, 6, 16}, 0, 0, 0))) == 110);
+  CHECK(blocks.left_s(&torpedo, tf::game_seconds(ordered_at({1942, 6, 16}, 0, 1, 50))) == 0);
+}
+
+TEST_CASE("after the block the torpedo gets a fresh roll") {
+  // Shot 1 fails to launch; the next order is shot 2, with rolls of its own.
+  tf::Settings s = tf::kDefaultSettings;
+  const tf::ShotInputs in = shot_of(TorpedoType::T5);
+  int failed = 0, again = 0;
+  for (std::uint32_t seed = 1; seed <= 20000; ++seed) {
+    if (order(s, seed, 1, in).launch != LaunchFault::LaunchFailure) continue;
+    ++failed;
+    again += order(s, seed, 2, in).launch == LaunchFault::LaunchFailure;
+  }
+  CHECK(100.0 * again / failed == doctest::Approx(5.2).epsilon(0.3));
+}
+
 // -- loaded games ------------------------------------------------------------
 
 TEST_CASE("a torpedo nobody ordered came from a save if it is the player's or was never launched") {
@@ -1896,7 +2494,8 @@ TEST_CASE("the keys of the course faults and the erratic run") {
   const tf::ParsedText p = tf::parse_text_file(
       "[Rates]\ncircular_run_early=11\ncircular_run_late=12\nturns_back_early=13\n"
       "turns_back_late=14\nveers_off_early=15\nveers_off_late=16\nerratic_run_early_g7a=17\n"
-      "erratic_run_early_g7e=18\nerratic_run_late=19\n");
+      "erratic_run_early_g7e=18\nerratic_run_late=19\n"
+      "stops_early_t7=0\n");  // or the T VII's chances would pass 100% and shrink
   CHECK(p.notes.empty());
   const struct {
     TorpedoType type;
@@ -1916,6 +2515,29 @@ TEST_CASE("the keys of the course faults and the erratic run") {
     CHECK(chance_of(plan, LaunchFault::TurnsBack) == e.turns_back);
     CHECK(chance_of(plan, LaunchFault::VeersOff) == e.veers_off);
     CHECK(chance_of(plan, LaunchFault::ErraticRun) == e.erratic);
+  }
+}
+
+TEST_CASE("the keys of a failure to launch and of stopping early") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\nlaunch_failure_early=11\nlaunch_failure_late=12\nlaunch_failure_homing=13\n"
+      "launch_failure_t4=14\nstops_early_t7=15\n");
+  CHECK(p.notes.empty());
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    double launch_failure, stops_early;
+  } expected[] = {{TorpedoType::T1, kEarly, 11, -1}, {TorpedoType::T2, kLate, 12, -1},
+                  {TorpedoType::T7, kEarly, 12, 15}, {TorpedoType::T5, kLate, 13, -1},
+                  {TorpedoType::T11, kLate, 13, -1}, {TorpedoType::T4, kLate, 14, -1}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = e.date;
+    const tf::Plan plan =
+        tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates);
+    CHECK(chance_of(plan, LaunchFault::LaunchFailure) == e.launch_failure);
+    CHECK(chance_of(plan, LaunchFault::StopsEarly) == e.stops_early);
   }
 }
 
@@ -1976,6 +2598,34 @@ TEST_CASE("the dud keys, one per band; the rates need no trace") {
   };
   CHECK(bands(kEarly) == std::vector<double>{90, 80, 70, 60});
   CHECK(bands(kLate) == std::vector<double>{50, 40, 30});
+}
+
+TEST_CASE("the keys of the magnetic pistol") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\npremature_early=11\npremature_late_g7a=12\npremature_late_g7e=13\n"
+      "premature_late_g7e_rough=14\npremature_homing=15\nno_keel_explosion_early=16\n"
+      "no_keel_explosion_late=17\n");
+  CHECK(p.notes.empty());
+  const struct {
+    TorpedoType type;
+    tf::Date date;
+    float wind_ms;
+    double premature, keel;
+  } expected[] = {{TorpedoType::T1, {1940, 1, 1}, 0, 11, 16},
+                  {TorpedoType::T2, {1940, 1, 1}, 15, 11, 16},
+                  {TorpedoType::T1, {1943, 9, 1}, 15, 12, 17},
+                  {TorpedoType::T3, {1943, 1, 1}, 0, 13, 17},
+                  {TorpedoType::T3, {1943, 1, 1}, 15, 14, 17},
+                  {TorpedoType::T5, {1943, 10, 1}, 0, 15, 0}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    CAPTURE(e.premature);
+    const tf::Plan plan =
+        tf::order_shot(tf::kDefaultSettings, 1, 1, magnetic(e.type, e.date, 30, e.wind_ms),
+                       nullptr, p.options.rates);
+    CHECK(chance_of(plan, LaunchFault::Premature) == e.premature);
+    CHECK(plan.keel_pct.value_or(0) == e.keel);
+  }
 }
 
 TEST_CASE("a dud chance can't rise with the angle: it is held to the one before") {
@@ -2104,6 +2754,8 @@ tf::Shot sample_shot() {
   s.plan.launch = LaunchFault::DeadTorpedo;
   s.plan.dud_rolled = 8.9;
   s.plan.fails_below_deg = 50;
+  s.plan.keel_rolled = 6.5;
+  s.plan.no_keel_explosion = true;
   return s;
 }
 
@@ -2137,6 +2789,7 @@ TEST_CASE("the report's block for a shot") {
         "            circular_run       1.50%    3.00 -  4.50\n"
         "  Rolls     dud: rolled 8.90 -> fails if it hits below 50 degrees "
         "(below 10: 100.00%, 21: 75.00%, 50: 33.00%, 90: 5.00%)\n"
+        "            no_keel_explosion: rolled 6.50 -> won't explode under a ship (7.00%)\n"
         "     0.0 s  launched: run 0.0 m, depth 1.0 m, 44.0 kn\n"
         "     0.0 s  dead_torpedo: range set to 0 m\n"
         "    14.0 s  stopped: run 0.4 m, depth 1.0 m, 0.0 kn\n"
@@ -2154,6 +2807,7 @@ TEST_CASE("the report: a switched-off group reads off, and a type's impossible f
   std::string block = tf::report_block(shot, s);
   CHECK(block.find("dead_torpedo         off\n") != std::string::npos);
   CHECK(block.find("dud: off, never fails\n") != std::string::npos);
+  CHECK(block.find("no_keel_explosion: off, works\n") != std::string::npos);
   CHECK(line_of(shot.ordered, "dead_torpedo").find("launch\tdead_torpedo\toff\t") != std::string::npos);
   CHECK(line_of(shot.ordered, "dud").find("roll\tdud\toff\t") != std::string::npos);
 
@@ -2198,6 +2852,15 @@ TEST_CASE("report and table give the same result, a mismatch included") {
 TEST_CASE("a shot the game refuses ends there") {
   CHECK(tf::table_line(tf::refused_row(2, 9)) ==
         "2\t0.00\tresult\tnone\t\t\t\trefused by the game, answer 9 [check: ok]\n");
+}
+
+TEST_CASE("a failure to launch: the shot ends there, and an order during the block is only a note") {
+  CHECK(tf::table_line(tf::launch_failure_row(2, 183.4f)) ==
+        "2\t0.00\tresult\tlaunch_failure\t\t\t\trefused, and this torpedo can't be fired for 183 s "
+        "of game time [check: ok]\n");
+  CHECK(tf::table_line(tf::blocked_row(3, 95)) ==
+        "0\t0.00\tnote\tblocked\t\t\t\ttube 3: order refused, this torpedo can't be fired for "
+        "another 95 s of game time\n");
 }
 
 TEST_CASE("both files begin with the version, every setting, the text file's and the seed") {

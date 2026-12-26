@@ -85,6 +85,20 @@ namespace ApePatcher.Tests
             return dir;
         }
 
+        /// <summary>Deletes what TempDir made. The runner calls it after every
+        /// case. A folder something still holds open is left behind: that is no
+        /// reason to fail a case.</summary>
+        public static void DeleteTempDirs()
+        {
+            foreach (string dir in made)
+            {
+                try { Directory.Delete(dir, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            made.Clear();
+        }
+
         public static string CopyHsieIni()
         {
             string path = Path.Combine(TempDir(), "hsie.ini");

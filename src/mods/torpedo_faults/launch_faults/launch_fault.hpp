@@ -59,6 +59,9 @@ struct Moment {
   // From now on it steers this much deeper than it did; less than 0 = shallower,
   // but never above 1 m. Returns the change, which that limit can have made smaller.
   float go_deeper(float by_m);
+  // It explodes within this step, armed or not and whatever its pistol, and the
+  // self-check expects that. Nothing comes after it: the game destroys the torpedo.
+  void explode();
   // A row for the trace: what the fault has just done.
   void did(const char* name, const std::string& detail);
 };
@@ -80,14 +83,25 @@ extern const LaunchFaultRule kVeersOff;
 extern const LaunchFaultRule kErraticRun;
 extern const LaunchFaultRule kSurfaceRunner;
 extern const LaunchFaultRule kTooDeep;
+extern const LaunchFaultRule kPremature;
 extern const LaunchFaultRule kDeadTorpedo;
+extern const LaunchFaultRule kLaunchFailure;
+extern const LaunchFaultRule kStopsEarly;
+
+// A chance after the player's settings: every chance goes through here with its fault's
+// group, so the rate and the groups hold for all of them.
+double with_settings(double pct, const Settings& settings, std::uint32_t Settings::*group);
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
 bool is_g7a(TorpedoType type);  // T I, FAT I and LUT I
+bool is_g7e(TorpedoType type);  // T II, T III, FAT II and LUT II
 // A G7a on the fastest of its three speeds, 44 knots.
 bool g7a_fast(const ShotInputs& in);
+
+// Wind above 10 m/s.
+bool rough(const ShotInputs& in);
 
 // Dates that rates change on: whether it is that day or later.
 bool from(const Date& date, int year, int month, int day);

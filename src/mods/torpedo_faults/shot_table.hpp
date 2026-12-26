@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -77,6 +78,30 @@ class ShotTable {
   std::vector<const void*> loaded_;
   int shots_ = 0;
   int salvos_ = 0;
+};
+
+// Tells which orders belong to one salvo. The game says how many shots of the salvo it
+// has fired so far, which stays 0 when the first ones don't leave their tubes.
+class Salvos {
+ public:
+  // Whether this order begins a new salvo; `salvo` is false for a single shot. The game
+  // orders a whole salvo at once, tube by tube.
+  bool begins(bool salvo, int fired_before, int tube, std::int64_t now_s) {
+    const bool goes_on =
+        salvo && (fired_before > 0 || (refused_ && tube > tube_ && now_s == now_s_));
+    salvo_ = salvo;
+    refused_ = false;
+    tube_ = tube;
+    now_s_ = now_s;
+    return !goes_on;
+  }
+  // The last order's torpedo didn't leave its tube.
+  void refused() { refused_ = salvo_; }
+
+ private:
+  bool salvo_ = false, refused_ = false;
+  int tube_ = 0;
+  std::int64_t now_s_ = 0;
 };
 
 }  // namespace torpedo_faults
