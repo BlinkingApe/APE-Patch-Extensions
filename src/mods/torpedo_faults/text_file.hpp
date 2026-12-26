@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "mods/torpedo_faults/rates.hpp"
 #include "mods/torpedo_faults/rules.hpp"
 
 namespace ape {
@@ -20,6 +21,8 @@ struct TextOptions {
   std::uint32_t seed = 0;  // 0 = random
   // One per shot, in firing order; the last repeats. Empty = every shot rolls.
   std::vector<Forced> force;
+  std::string force_text;  // as it stands in the file
+  Rates rates;             // these count whether or not the trace is on
 
   // The faults forced on shot `number` (from 1), or null. Forcing works only
   // while the trace is on.

@@ -1,7 +1,10 @@
 #include "mods/torpedo_faults/rules.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <tuple>
+
+#include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 
 namespace ape {
 namespace torpedo_faults {
@@ -10,6 +13,11 @@ namespace {
 
 bool homing_or_contact_homing(TorpedoType t) {
   return t == TorpedoType::T4 || t == TorpedoType::T5 || t == TorpedoType::T11;
+}
+
+bool runs_straight(TorpedoType t) {
+  return t == TorpedoType::T1 || t == TorpedoType::T2 || t == TorpedoType::T3 ||
+         t == TorpedoType::T7;
 }
 
 // "Early" in the rate tables: up to 31 May 1940.
@@ -24,49 +32,44 @@ double with_settings(double pct, const Settings& s, std::uint32_t Settings::*gro
   return pct > 100 ? 100 : pct;
 }
 
-// -- The Launch Faults' chances, in percent before the multiplier ------------
+// The Launch Faults, in the order their shares of the roll are laid out.
+constexpr const LaunchFaultRule* kLaunchFaults[] = {&kDeadTorpedo};
 
-double dead_torpedo_pct(const ShotInputs& in) {
-  return homing_or_contact_homing(in.type) ? 0.9 : 3.0;
+const LaunchFaultRule* rule_of(LaunchFault fault) {
+  for (const LaunchFaultRule* r : kLaunchFaults)
+    if (r->fault == fault) return r;
+  return nullptr;
 }
-
-struct LaunchFaultRule {
-  LaunchFault fault;
-  const char* name;
-  std::uint32_t Settings::*group;
-  double (*pct)(const ShotInputs&);
-};
-
-// One line per Launch Fault, in the order their shares of the roll are laid out.
-constexpr LaunchFaultRule kLaunchFaults[] = {
-    {LaunchFault::DeadTorpedo, "dead_torpedo", &Settings::propulsion, dead_torpedo_pct},
-};
-
-constexpr bool every_launch_fault_has_a_group() {
-  for (const LaunchFaultRule& r : kLaunchFaults)
-    if (r.group == nullptr) return false;
-  return true;
-}
-static_assert(every_launch_fault_has_a_group(), "a Launch Fault without a group");
 
 // -- Duds --------------------------------------------------------------------
 
 constexpr char kDudName[] = "dud";
 
 // Before the multiplier. Empty for a type that has no duds.
-std::vector<DudChance> dud_chances(const ShotInputs& in) {
+std::vector<DudChance> dud_chances(const ShotInputs& in, const Rates& r) {
   if (homing_or_contact_homing(in.type) || in.type == TorpedoType::T7) return {};
-  if (early(in.date)) return {{10, 100}, {21, 75}, {50, 33}, {kEveryAngle, 5}};
-  return {{6, 100}, {10, 50}, {kEveryAngle, 0.5}};
+  std::vector<DudChance> out;
+  if (early(in.date))
+    out = {{10, r.dud_early_below_10},
+           {21, r.dud_early_10_21},
+           {50, r.dud_early_21_50},
+           {kEveryAngle, r.dud_early_above_50}};
+  else
+    out = {{6, r.dud_late_below_6}, {10, r.dud_late_6_10}, {kEveryAngle, r.dud_late_above_10}};
+  // One roll decides for every angle, so a chance can't rise with it. The text file
+  // could ask for that.
+  for (std::size_t i = 1; i < out.size(); ++i) out[i].pct = std::min(out[i].pct, out[i - 1].pct);
+  return out;
 }
 
 void order_dud(const Settings& settings, std::uint32_t seed, int shot, const ShotInputs& in,
-               const Forced* forced, Plan& plan) {
-  plan.dud_chances = dud_chances(in);
+               const Forced* forced, const Rates& rates, Plan& plan) {
+  plan.dud_chances = dud_chances(in, rates);
   if (plan.dud_chances.empty()) {
-    plan.forced_dud_impossible = forced && forced->dud;
+    if (forced && forced->dud) plan.not_possible.push_back(kDudName);
     return;
   }
+  plan.duds_off = !settings.pistol;
   for (DudChance& c : plan.dud_chances) c.pct = with_settings(c.pct, settings, &Settings::pistol);
   if (forced) {
     plan.fails_below_deg = forced->dud ? kEveryAngle : 0;
@@ -76,6 +79,19 @@ void order_dud(const Settings& settings, std::uint32_t seed, int shot, const Sho
   for (const DudChance& c : plan.dud_chances)
     if (plan.dud_rolled < c.pct) plan.fails_below_deg = c.below_deg;
 }
+
+// splitmix64's finaliser: every input bit reaches every output bit.
+std::uint64_t mix(std::uint64_t x) {
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+  return x ^ (x >> 31);
+}
+
+std::string where(const TorpedoState& s) {
+  return text("run %.1f m, depth %.1f m, %.1f kn", s.run_m, s.depth_m, s.speed_kn);
+}
+
+}  // namespace
 
 const char* type_name(TorpedoType t) {
   switch (t) {
@@ -94,23 +110,46 @@ const char* type_name(TorpedoType t) {
   return "unknown";
 }
 
-// splitmix64's finaliser: every input bit reaches every output bit.
-std::uint64_t mix(std::uint64_t x) {
-  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
-  x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-  return x ^ (x >> 31);
-}
-
-std::string where(const TorpedoState& s) {
-  return text("run %.1f m, depth %.1f m, %.1f kn", s.run_m, s.depth_m, s.speed_kn);
-}
-
-}  // namespace
-
 const char* name_of(LaunchFault fault) {
-  for (const LaunchFaultRule& r : kLaunchFaults)
-    if (r.fault == fault) return r.name;
-  return "none";
+  const LaunchFaultRule* const r = rule_of(fault);
+  return r ? r->name : "none";
+}
+
+Column column_of(const ShotInputs& in) {
+  switch (in.type) {
+    case TorpedoType::T5:
+    case TorpedoType::T11: return Column::Homing;
+    case TorpedoType::T4: return Column::T4;
+    case TorpedoType::T7: return Column::Late;
+    default: return early(in.date) ? Column::Early : Column::Late;
+  }
+}
+
+int form_at(const Forms& forms, double rolled_pct) {
+  int all = 0;
+  for (const Form& f : forms) all += f.parts;
+  double upto = 0;
+  for (int i = 0; i < kMaxForms; ++i) {
+    upto += forms[i].parts;
+    if (rolled_pct * all < upto * 100) return i;
+  }
+  return -1;
+}
+
+int form_named(const Forms& forms, const std::string& name) {
+  for (int i = 0; i < kMaxForms; ++i)
+    if (forms[i].parts && name == forms[i].name) return i;
+  return -1;
+}
+
+void Moment::did(const char* name, const std::string& detail) {
+  TraceRow r;
+  r.shot = plan.shot;
+  r.t_s = run.t_s;
+  r.kind = "did";
+  r.name = name;
+  r.detail = detail;
+  out.rows.push_back(r);
 }
 
 bool add_fault_named(const std::string& name, Forced& to) {
@@ -120,11 +159,15 @@ bool add_fault_named(const std::string& name, Forced& to) {
     return true;
   }
   if (to.launch != LaunchFault::None) return false;
-  for (const LaunchFaultRule& r : kLaunchFaults)
-    if (name == r.name) {
-      to.launch = r.fault;
-      return true;
-    }
+  const std::size_t colon = name.find(':');
+  for (const LaunchFaultRule* r : kLaunchFaults) {
+    if (name.substr(0, colon) != r->name) continue;
+    const int form = colon == std::string::npos ? -1 : form_named(r->forms, name.substr(colon + 1));
+    if (colon != std::string::npos && form < 0) return false;
+    to.launch = r->fault;
+    to.form = form;
+    return true;
+  }
   return false;
 }
 
@@ -151,26 +194,43 @@ float standing_error(float size, const Settings& settings, std::uint32_t Setting
 }
 
 Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
-                const ShotInputs& in, const Forced* forced) {
+                const ShotInputs& in, const Forced* forced, const Rates& rates) {
   Plan plan;
+  plan.seed = seed;
+  plan.shot = shot;
+  plan.set_depth_m = in.set_depth_m;
+  plan.runs_straight = runs_straight(in.type);
   if (!in.dud_torpedoes_on) return plan;
-  order_dud(settings, seed, shot, in, forced, plan);
-  for (const LaunchFaultRule& r : kLaunchFaults)
-    plan.chances.push_back({r.fault, with_settings(r.pct(in), settings, r.group)});
-  shrink_to_100(plan.chances);
-  if (forced) {
-    plan.forced = true;
-    plan.launch = forced->launch;
-    return plan;
+  order_dud(settings, seed, shot, in, forced, rates, plan);
+  plan.forced = forced != nullptr;
+  for (const LaunchFaultRule* r : kLaunchFaults) {
+    const std::optional<Chance> c = r->chance(in, rates);
+    if (c)
+      plan.chances.push_back(
+          {r->fault, with_settings(c->pct, settings, r->group), !(settings.*r->group), c->why});
+    if (!forced || forced->launch != r->fault) continue;
+    if (c)
+      plan.launch = r->fault;
+    else
+      plan.not_possible.push_back(r->name);
   }
-  plan.rolled = roll_pct(seed, shot, "launch");
-  double upto = 0;
-  for (const LaunchChance& c : plan.chances) {
-    upto += c.pct;
-    if (plan.rolled < upto) {
-      plan.launch = c.fault;
-      break;
+  shrink_to_100(plan.chances);
+  if (!forced) {
+    plan.rolled = roll_pct(seed, shot, "launch");
+    double upto = 0;
+    for (const LaunchChance& c : plan.chances) {
+      upto += c.pct;
+      if (plan.rolled < upto) {
+        plan.launch = c.fault;
+        break;
+      }
     }
+  }
+  if (const LaunchFaultRule* const r = rule_of(plan.launch)) {
+    const std::string purpose = std::string(r->name) + " form";
+    plan.form = forced && forced->form >= 0
+                    ? forced->form
+                    : form_at(r->forms, roll_pct(seed, shot, purpose.c_str()));
   }
   return plan;
 }
@@ -178,57 +238,59 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
 std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
                                  const Plan& plan) {
   std::vector<TraceRow> rows;
-  TraceRow r;
-  r.shot = shot;
-  r.kind = "input";
-  r.name = "order";
-  r.detail = text("type=%s tube=%d salvo=%d set_m=%.1f date=%04d-%02d-%02d dud_torpedoes=%s",
-                  type_name(in.type), in.tube, salvo, in.set_depth_m, in.date.year,
-                  in.date.month, in.date.day,
-                  in.dud_torpedoes_on ? "on" : "off");
-  rows.push_back(r);
-  if (!in.dud_torpedoes_on) {
-    r.kind = "note";
-    r.name = "no_faults";
-    r.detail = "the game's 'Dud torpedoes' option is off";
+  const auto row = [&](const char* kind, const std::string& name) -> TraceRow& {
+    TraceRow r;
+    r.shot = shot;
+    r.kind = kind;
+    r.name = name;
     rows.push_back(r);
+    return rows.back();
+  };
+  row("input", "order").detail =
+      text("type=%s tube=%d salvo=%d set_m=%.1f date=%04d-%02d-%02d dud_torpedoes=%s "
+           "pistol=%s speed_kn=%.0f wind_ms=%.1f lat=%.1f",
+           type_name(in.type), in.tube, salvo, in.set_depth_m, in.date.year, in.date.month,
+           in.date.day, in.dud_torpedoes_on ? "on" : "off", in.magnetic ? "magnetic" : "impact",
+           in.speed_kn, in.wind_ms, in.latitude_deg);
+  if (!in.dud_torpedoes_on) {
+    row("note", "no_faults").detail = "the game's 'Dud torpedoes' option is off";
     return rows;
   }
-  for (const LaunchChance& c : plan.chances) {
-    TraceRow l;
-    l.shot = shot;
-    l.kind = "launch";
-    l.name = name_of(c.fault);
-    l.chance_pct = text("%.2f", c.pct);
-    l.rolled = plan.forced ? "forced" : text("%.2f", plan.rolled);
-    l.happened = c.fault == plan.launch ? "yes" : "no";
-    rows.push_back(l);
+  for (const LaunchChance& c : plan.chances)
+    if (!c.why.empty()) row("note", name_of(c.fault)).detail = c.why;
+  for (const std::string& name : plan.not_possible)
+    row("note", "not_possible").detail =
+        text("%s was forced, but can't happen to a %s", name.c_str(), type_name(in.type));
+  for (const StandingError& e : plan.standing) {
+    TraceRow& r = row("standing", e.name);
+    r.chance_pct = e.off ? "off" : "";
+    r.happened = e.off ? "no" : "yes";
+    r.detail = e.detail;
   }
-  if (plan.forced_dud_impossible) {
-    TraceRow n;
-    n.shot = shot;
-    n.kind = "note";
-    n.name = "not_possible";
-    n.detail = text("%s forced, but a %s has none", kDudName, type_name(in.type));
-    rows.push_back(n);
+  for (const LaunchChance& c : plan.chances) {
+    TraceRow& r = row("launch", name_of(c.fault));
+    r.chance_pct = c.off ? "off" : text("%.2f", c.pct);
+    r.rolled = plan.forced ? "forced" : text("%.2f", plan.rolled);
+    r.happened = c.fault == plan.launch ? "yes" : "no";
+    if (c.fault == plan.launch && plan.form >= 0)
+      r.detail = text("form: %s", rule_of(c.fault)->forms[plan.form].name);
   }
   if (!plan.dud_chances.empty()) {
-    TraceRow d;
-    d.shot = shot;
-    d.kind = "roll";
-    d.name = kDudName;
-    d.rolled = plan.forced ? "forced" : text("%.2f", plan.dud_rolled);
-    d.detail = plan.fails_below_deg >= kEveryAngle ? "fails at every angle"
+    TraceRow& r = row("roll", kDudName);
+    r.chance_pct = plan.duds_off ? "off" : "";
+    r.rolled = plan.forced ? "forced" : text("%.2f", plan.dud_rolled);
+    r.detail = plan.fails_below_deg >= kEveryAngle ? "fails at every angle"
                : plan.fails_below_deg > 0
                    ? text("fails if it hits below %.0f degrees", plan.fails_below_deg)
                    : "never fails";
-    const char* before = " (below ";
-    for (const DudChance& c : plan.dud_chances) {
-      d.detail += text("%s%.0f: %.2f%%", before, c.below_deg, c.pct);
-      before = ", ";
+    if (!plan.duds_off) {
+      const char* before = " (below ";
+      for (const DudChance& c : plan.dud_chances) {
+        r.detail += text("%s%.0f: %.2f%%", before, c.below_deg, c.pct);
+        before = ", ";
+      }
+      r.detail += ")";
     }
-    d.detail += ")";
-    rows.push_back(d);
   }
   return rows;
 }
@@ -251,54 +313,99 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
   r.shot = shot;
   r.t_s = run.t_s;
   r.kind = "did";
+  const LaunchFaultRule* const fault = rule_of(plan.launch);
+  Moment moment = {plan, now, run, out, !run.launched};
   if (!run.launched) {
     run.launched = true;
     out.writes.push_back({Field::FailsBelowDeg, plan.fails_below_deg});
     out.writes.push_back({Field::StockWaveSensitivity, 0});
+    start_check(plan, now, run.check);
     r.name = "launched";
     r.detail = where(now);
     out.rows.push_back(r);
-    if (plan.launch == LaunchFault::DeadTorpedo) {
-      // Out of range from the start: the game stops the motor, and the torpedo
-      // coasts and sinks.
-      out.writes.push_back({Field::RangeM, 0});
-      r.name = name_of(plan.launch);
-      r.detail = "range set to 0 m";
-      out.rows.push_back(r);
-    }
+    if (fault) fault->step(moment);
   } else {
+    check_step(run, now);
     r.detail = where(now);
     if (now.touched) {
       // A hard hit takes the pistol away in the same step, so the step before
       // counts too. Not armed yet: the game's rule, and no dud.
-      const bool dud = plan.fails_below_deg > 0 && (now.armed || run.last.armed);
+      const bool armed = now.armed || run.last.armed;
+      const bool dud = plan.fails_below_deg > 0 && armed;
       // After a soft one the pistol stays, and the torpedo can hit again.
       if (dud) out.writes.push_back({Field::FailsBelowDeg, kEveryAngle});
       r.name = dud && !run.dud ? kDudName : "contact";
       out.rows.push_back(r);
       run.dud = run.dud || dud;
+      run.touched = true;
+      run.hit_armed = run.hit_armed || armed;
     }
     if (!run.stopped && now.speed_kn <= 0) {
       run.stopped = true;
       r.name = "stopped";
       out.rows.push_back(r);
     }
+    if (fault && !run.touched && !run.stopped) fault->step(moment);
   }
   run.last = now;
   run.t_s += dt_s;
   return out;
 }
 
-TraceRow result_row(int shot, const Plan& plan, const RunState& run) {
+namespace {
+
+TraceRow result_row(int shot, double t_s) {
   TraceRow r;
   r.shot = shot;
-  r.t_s = run.t_s;
+  r.t_s = t_s;
   r.kind = "result";
+  r.name = "none";
+  return r;
+}
+
+std::string verdict(const std::string& mismatch) {
+  return mismatch.empty() ? " [check: ok]" : " [check: MISMATCH: " + mismatch + "]";
+}
+
+}  // namespace
+
+std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
+                               const Ending& ending) {
+  std::vector<TraceRow> rows;
+  TraceRow r = result_row(shot, run.t_s);
+  const bool blast = exploded(run, ending);
+  if (blast) {
+    r.kind = "did";
+    r.name = "exploded";
+    r.detail = where(run.last) + (std::isinf(ending.nearest_ship_m)
+                                      ? std::string(", no ship anywhere")
+                                      : text(", %.0f m from a ship", ending.nearest_ship_m));
+    rows.push_back(r);
+    r.kind = "result";
+  }
   r.name = name_of(plan.launch);
   if (run.dud) r.name = plan.launch == LaunchFault::None ? kDudName : r.name + "+" + kDudName;
-  r.detail = !run.launched ? "never launched"
-             : (run.stopped ? "gone after stopping: " : "gone while running: ") + where(run.last);
+  r.detail = (!run.launched       ? "never launched"
+              : blast             ? "exploded: " + where(run.last)
+              : !ending.by_itself ? "removed by the game: " + where(run.last)
+              : run.stopped       ? "sank: " + where(run.last)
+                                  : "ran aground: " + where(run.last)) +
+             verdict(mismatch_at_end(plan, run, ending));
+  rows.push_back(r);
+  return rows;
+}
+
+TraceRow refused_row(int shot, int answer) {
+  TraceRow r = result_row(shot, 0);
+  r.detail = text("refused by the game, answer %d", answer) + verdict("");
   return r;
+}
+
+float distance_to_hull_m(Point from, const Ship& ship) {
+  const float x = from.x - ship.centre.x, z = from.z - ship.centre.z;
+  const float half = ship.length_m / 2;
+  const float along = std::clamp(x * ship.ahead.x + z * ship.ahead.z, -half, half);
+  return std::hypot(x - along * ship.ahead.x, z - along * ship.ahead.z);
 }
 
 }  // namespace torpedo_faults

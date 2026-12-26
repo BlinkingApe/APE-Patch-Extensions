@@ -1,5 +1,6 @@
 #include "mods/torpedo_faults/text_file.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstddef>
 
@@ -44,15 +45,27 @@ bool whole_number(const std::string& s, std::uint32_t& out) {
   return true;
 }
 
+// From 0 to 100. The decimal sign is a point whatever Windows is set to.
+bool percentage(const std::string& s, double& out) {
+  double v = 0;
+  const char* const end = s.data() + s.size();
+  const std::from_chars_result r = std::from_chars(s.data(), end, v);
+  if (r.ec != std::errc() || r.ptr != end || !(v >= 0 && v <= 100)) return false;
+  out = v;
+  return true;
+}
+
 void parse_force(const std::string& value, ParsedText& out) {
   out.options.force.clear();
+  out.options.force_text = value;
   if (value.empty()) return;
   for (const std::string& entry : split(value, ',')) {
     Forced faults;
     for (const std::string& name : split(lower(entry), '+'))
       if (!add_fault_named(name, faults)) {
         out.notes.push_back("ForceFaults: '" + entry + "' can't be forced: '" + name +
-                            "' is unknown or a second launch fault; that shot gets none");
+                            "' is an unknown fault or form, or a second launch fault; that shot "
+                            "gets none");
         faults = Forced();
         break;
       }
@@ -85,6 +98,40 @@ bool parse_trace_key(const std::string& key, const std::string& value, ParsedTex
   return false;
 }
 
+// False when no chance has that key.
+bool parse_rate(const std::string& key, const std::string& value, ParsedText& out) {
+  for (const RateKey& k : kRateKeys) {
+    if (key != k.key) continue;
+    if (!percentage(value, out.options.rates.*k.pct))
+      out.notes.push_back(std::string(k.key) + ": '" + value +
+                          "' is not a number from 0 to 100, with a point; ignored");
+    return true;
+  }
+  return false;
+}
+
+// One roll decides at every angle, so the rules hold a chance to the one before it.
+void note_rising_duds(ParsedText& out) {
+  constexpr const char* kBands[][4] = {
+      {"dud_early_below_10", "dud_early_10_21", "dud_early_21_50", "dud_early_above_50"},
+      {"dud_late_below_6", "dud_late_6_10", "dud_late_above_10", nullptr}};
+  const auto pct = [&](const char* key) {
+    for (const RateKey& k : kRateKeys)
+      if (std::string(key) == k.key) return out.options.rates.*k.pct;
+    return 0.0;
+  };
+  for (const auto& bands : kBands) {
+    double least = 100;
+    for (const char* key : bands) {
+      if (!key) break;
+      if (pct(key) > least)
+        out.notes.push_back(std::string(key) + ": higher than at a smaller angle; held to " +
+                            text("%g", least));
+      least = std::min(least, pct(key));
+    }
+  }
+}
+
 }  // namespace
 
 const Forced* TextOptions::forced(int number) const {
@@ -108,10 +155,14 @@ ParsedText parse_text_file(const std::string& content) {
     const std::size_t eq = line.find('=');
     const std::string key = trimmed(line.substr(0, eq));
     const std::string value = eq == std::string::npos ? "" : trimmed(line.substr(eq + 1));
-    if (eq == std::string::npos || section != "trace" ||
-        !parse_trace_key(lower(key), value, out))
+    const bool known = eq != std::string::npos &&
+                       (section == "trace"   ? parse_trace_key(lower(key), value, out)
+                        : section == "rates" ? parse_rate(lower(key), value, out)
+                                             : false);
+    if (!known)
       out.notes.push_back("'" + line + "' in section [" + section + "] is unknown; ignored");
   }
+  note_rising_duds(out);
   if (!out.options.trace && !out.options.force.empty())
     out.notes.push_back("ForceFaults works only with FaultTrace=1; ignored");
   return out;
