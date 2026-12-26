@@ -8,6 +8,7 @@
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/magnetic_pistol.hpp"
 #include "mods/torpedo_faults/standing_errors.hpp"
+#include "mods/torpedo_faults/wake.hpp"
 
 namespace ape {
 namespace torpedo_faults {
@@ -230,6 +231,10 @@ bool add_fault_named(const std::string& name, Forced& to) {
     to.end_of_run = true;
     return true;
   }
+  if (name == kWakeName) {
+    to.wake_explosion = true;
+    return true;
+  }
   if (to.launch != LaunchFault::None) return false;
   const std::size_t colon = name.find(':');
   for (const LaunchFaultRule* r : kLaunchFaults) {
@@ -278,6 +283,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   order_dud(settings, seed, shot, in, forced, rates, plan);
   plan.pistol_off = !settings.pistol;
   order_magnetic_pistol(settings, in, forced, rates, plan);
+  order_wake(settings, in, forced, rates, plan);
   order_end_of_run(settings, in, forced, rates, plan);
   plan.forced = forced != nullptr;
   for (const LaunchFaultRule* r : kLaunchFaults) {
@@ -437,6 +443,7 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
     }
     if (fault && !run.touched && !run.stopped) fault->step(moment);
   }
+  if (!run.check.expected.explodes) step_wake(moment);
   if (!run.check.expected.explodes) step_end_of_run(moment, dt_s);
   run.last = now;
   run.t_s += dt_s;
@@ -481,7 +488,7 @@ std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
     faults.push_back(launch->name);
   if (run.dud) faults.push_back(kDudName);
   if (run.set_off_by) faults.push_back(run.set_off_by);
-  if (!faults.empty()) r.name = faults.front();
+  r.name = faults.empty() ? "none" : faults.front();
   for (std::size_t i = 1; i < faults.size(); ++i) r.name += "+" + faults[i];
   r.detail = (!run.launched       ? "never launched"
               : blast             ? "exploded: " + where(run.last)

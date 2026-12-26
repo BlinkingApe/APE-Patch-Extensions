@@ -60,6 +60,7 @@ struct Forced {
   int form = -1;  // of the launch fault; -1 = roll it
   bool no_keel_explosion = false;
   bool end_of_run = false;
+  bool wake_explosion = false;
 };
 
 // Adds the fault of that name; "none" adds nothing. A Launch Fault's name can be
@@ -178,6 +179,12 @@ struct Plan {
     bool forced;  // what the tester chose, if the shot's faults are forced
   };
   std::optional<EndOfRun> end_of_run;
+  // The same for exploding in a ship's wake, rolled on entering the first one.
+  struct Wake {
+    double pct;
+    bool forced;
+  };
+  std::optional<Wake> wake;
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
@@ -190,6 +197,19 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
                                  const Plan& plan);
 
 // -- When a torpedo runs -----------------------------------------------------
+
+struct Point {
+  float x = 0, z = 0;  // metres
+};
+struct Ship {
+  Point centre;
+  Point ahead;  // a vector of length 1
+  float length_m = 0;
+  const void* id = nullptr;  // the same in every step
+  bool own_boat = false;
+};
+// From a point to the line along the middle of a ship's hull.
+float distance_to_hull_m(Point from, const Ship& ship);
 
 struct TorpedoState {
   float run_m = 0;
@@ -204,7 +224,14 @@ struct TorpedoState {
   bool magnetic = false;
   bool armed = false;    // it has a pistol and is past the arming distance
   bool touched = false;  // it hit something since the last step and is still there
+
+  // Filled in only when needs_ships() asks for them.
+  Point position;
+  // Where the game's zero point is. It moves now and then, and every position with it.
+  double origin_x_m = 0, origin_z_m = 0;
+  std::vector<Ship> ships;  // at least those within kShipsWithinM of the torpedo
 };
+constexpr float kShipsWithinM = 1000;
 
 enum class Field {
   // All the pistol's dud chances: certain below this impact angle, none from
@@ -247,6 +274,15 @@ struct Snake {
   double until_s = 0;
 };
 
+// A ship's speed isn't known. This works it out from where the ship is, step by step.
+struct ShipTrack {
+  const void* id = nullptr;
+  double x = 0, z = 0;     // when last seen
+  bool measuring = false;  // it has moved since it was first seen
+  double from_x = 0, from_z = 0, from_s = 0;
+  double speed_ms = 0;
+};
+
 // What a shot's torpedo has done so far.
 struct RunState {
   bool launched = false;
@@ -260,6 +296,8 @@ struct RunState {
   bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
   float full_range_m = 0;  // at the launch, before a fault could cut it
   bool end_of_run = false;  // it has got there
+  bool wake_entered = false;
+  std::vector<ShipTrack> tracks;
   const char* set_off_by = nullptr;  // the Situational Fault that made it explode
   Hunt hunt;
   Snake snake;
@@ -267,6 +305,10 @@ struct RunState {
   float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;
 };
+
+// Whether the next step() needs the ships near the torpedo: finding them takes the game's
+// side some work.
+bool needs_ships(const Plan& plan, const RunState& run);
 
 struct StepResult {
   std::vector<Write> writes;
@@ -294,17 +336,6 @@ std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
 
 // The result of a shot that the game itself refused with this answer.
 TraceRow refused_row(int shot, int answer);
-
-struct Point {
-  float x = 0, z = 0;  // metres
-};
-struct Ship {
-  Point centre;
-  Point ahead;  // a vector of length 1
-  float length_m = 0;
-};
-// From a point to the line along the middle of a ship's hull.
-float distance_to_hull_m(Point from, const Ship& ship);
 
 }  // namespace torpedo_faults
 }  // namespace ape

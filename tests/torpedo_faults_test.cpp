@@ -1790,6 +1790,202 @@ TEST_CASE("end of run: the roll's row says what the pistol counted as") {
         std::string::npos);
 }
 
+// -- a ship's wake
+
+namespace {
+
+// A T V beside one ship. The ship moves; the torpedo stays where it is put, seen from the
+// ship, so that a test can hold it in or out of the wake.
+struct Wake {
+  float speed_kn = 10, length_m = 100, heading_deg = 0;
+  float frame_s = 0.05f;  // the game moves ships once a frame, and torpedoes in short steps
+  bool own_boat = false, armed = true;
+  float origin_jump_m = 0;  // the game moves its zero point this far now and then
+  float behind_m = 75, aside_m = 0;  // from the stern
+
+  tf::Plan plan = forced_plan("wake_explosion", 1, TorpedoType::T5);
+  tf::RunState run;
+  std::vector<tf::TraceRow> rows;
+  double t_s = 0, went_m = 0, origin_m = 2300000;
+  bool exploded = false;
+
+  Wake& go(double seconds) {
+    constexpr float kStep = 0.05f;
+    const float heading = heading_deg / 57.29578f;
+    const tf::Point ahead = {std::sin(heading), std::cos(heading)};
+    for (const double end = t_s + seconds; t_s < end && !exploded; t_s += kStep) {
+      const double before = went_m;
+      if (std::floor(t_s / frame_s + 1e-6) != std::floor((t_s - kStep) / frame_s + 1e-6))
+        went_m += speed_kn * 0.515 * frame_s;
+      // The new zero point comes with a new frame.
+      if (went_m != before && static_cast<int>(t_s / frame_s + 0.5) % 5 == 0)
+        origin_m += origin_jump_m;
+      tf::TorpedoState now = at(static_cast<float>(12.6 * t_s), 24.5f, 4);
+      now.range_m = 5700;
+      now.set_depth_m = 4;
+      now.armed = armed;
+      now.origin_x_m = now.origin_z_m = origin_m;
+      const float x = static_cast<float>(2300500 + ahead.x * went_m - origin_m);
+      const float z = static_cast<float>(2300500 + ahead.z * went_m - origin_m);
+      const float back = length_m / 2 + behind_m;
+      now.position = {x - back * ahead.x + aside_m * ahead.z, z - back * ahead.z - aside_m * ahead.x};
+      now.ships.push_back({{x, z}, ahead, length_m, &origin_m, own_boat});
+      const tf::StepResult r = tf::step(1, plan, run, now, kStep);
+      rows.insert(rows.end(), r.rows.begin(), r.rows.end());
+      exploded = written(r, tf::Field::ExplodeNow) == 1;
+    }
+    return *this;
+  }
+};
+bool explodes(Wake wake) { return wake.go(40).exploded; }
+
+}  // namespace
+
+TEST_CASE("wake: a strip 150 m long and 30 m wide that begins at the stern") {
+  const struct {
+    float behind_m, aside_m;
+    bool inside;
+  } places[] = {{1, 0, true},    {149, 0, true},   {75, 14, true},    {75, -14, true},
+                {149, 14, true}, {1, -14, true},   {-1, 0, false},    {151, 0, false},
+                {75, 16, false}, {75, -16, false}, {-175, 0, false}, {-60, 0, false}};
+  for (const auto& p : places)
+    for (const float heading : {0.0f, 90.0f, 215.0f})
+      for (const float length : {60.0f, 150.0f}) {
+        CAPTURE(p.behind_m);
+        CAPTURE(p.aside_m);
+        CAPTURE(heading);
+        Wake w;
+        w.behind_m = p.behind_m;
+        w.aside_m = p.aside_m;
+        w.heading_deg = heading;
+        w.length_m = length;
+        CHECK(explodes(w) == p.inside);
+      }
+}
+
+TEST_CASE("wake: only behind a ship making 4 knots or more, also under time compression") {
+  for (const float frame_s : {0.05f, 0.4f, 1.7f, 4.0f}) {
+    CAPTURE(frame_s);
+    for (const float speed_kn : {0.0f, 1.0f, 3.9f, 4.1f, 35.0f}) {
+      CAPTURE(speed_kn);
+      Wake w;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      CHECK(explodes(w) == (speed_kn > 4));
+    }
+  }
+}
+
+TEST_CASE("wake: the game moving its zero point is no speed") {
+  for (const float frame_s : {0.05f, 0.4f, 1.7f})
+    for (const float speed_kn : {3.9f, 4.1f}) {
+      CAPTURE(frame_s);
+      Wake w;
+      w.frame_s = frame_s;
+      w.speed_kn = speed_kn;
+      w.origin_jump_m = 50;
+      CHECK(explodes(w) == (speed_kn > 4));
+    }
+}
+
+TEST_CASE("wake: a ship that has stopped has none any more") {
+  Wake w;
+  w.behind_m = 200;
+  REQUIRE_FALSE(w.go(20).exploded);
+  w.speed_kn = 0;
+  w.go(60);
+  w.behind_m = 75;
+  CHECK_FALSE(w.go(20).exploded);
+}
+
+TEST_CASE("wake: not before the torpedo is armed, and never the own boat's") {
+  Wake w;
+  w.armed = false;
+  CHECK_FALSE(w.go(40).exploded);
+  CHECK(line_of(w.rows, "wake_explosion").empty());
+  w.armed = true;
+  CHECK(w.go(1).exploded);
+  Wake own;
+  own.own_boat = true;
+  CHECK_FALSE(own.go(40).exploded);
+}
+
+TEST_CASE("wake: 20% on entering the first one, and no second roll") {
+  int exploded = 0;
+  for (int shot = 1; shot <= 1000; ++shot) {
+    Wake w;
+    w.plan = rolled_plan(shot_of(TorpedoType::T5), shot);
+    w.plan.launch = LaunchFault::None;
+    w.go(5);
+    if (!w.exploded) {
+      w.behind_m = 300;
+      w.go(1);
+      w.behind_m = 75;
+      w.go(1);
+    }
+    exploded += w.exploded;
+    int rolls = 0;
+    for (const tf::TraceRow& r : w.rows) rolls += r.name == "wake_explosion";
+    REQUIRE(rolls == 1);
+    REQUIRE(row_of(w.rows, "roll", "wake_explosion").chance_pct == "20.00");
+    REQUIRE(result_of(w.plan, w.run).name == (w.exploded ? "wake_explosion" : "none"));
+  }
+  CHECK(exploded > 160);
+  CHECK(exploded < 240);
+}
+
+TEST_CASE("wake: only a T V or a T XI, and the pistol group and 'Dud torpedoes' apply") {
+  for (const TorpedoType type :
+       {TorpedoType::T1, TorpedoType::Fat1, TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat2,
+        TorpedoType::T4, TorpedoType::T5, TorpedoType::Lut1, TorpedoType::Lut2, TorpedoType::T11,
+        TorpedoType::T7}) {
+    CAPTURE(tf::type_name(type));
+    const bool can = type == TorpedoType::T5 || type == TorpedoType::T11;
+    Wake w;
+    w.plan = forced_plan("wake_explosion", 1, type);
+    CHECK(w.go(10).exploded == can);
+    CHECK(w.plan.not_possible.size() == (can ? 0 : 1));
+  }
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 3;
+  Wake more;
+  more.plan = rolled_plan(shot_of(TorpedoType::T11), 1, s);
+  more.plan.launch = LaunchFault::None;
+  CHECK(row_of(more.go(5).rows, "roll", "wake_explosion").chance_pct == "60.00");
+  s.pistol = 0;
+  Wake off;
+  off.plan = rolled_plan(shot_of(TorpedoType::T5), 1, s);
+  CHECK(line_of(off.go(5).rows, "wake_explosion").empty());
+  tf::ShotInputs in = shot_of(TorpedoType::T5);
+  in.dud_torpedoes_on = false;
+  off = Wake();
+  off.plan = rolled_plan(in);
+  CHECK(line_of(off.go(5).rows, "wake_explosion").empty());
+}
+
+TEST_CASE("wake: the trace says behind what, and the self-check agrees") {
+  Wake w;
+  w.go(20);
+  REQUIRE(w.exploded);
+  const tf::TraceRow r = row_of(w.rows, "roll", "wake_explosion");
+  CHECK(r.rolled == "forced");
+  CHECK(r.happened == "yes");
+  CHECK(r.detail.find("75 m behind a ship making 10.0 kn, at ") == 0);
+  tf::Ending end;
+  end.nearest_ship_m = 75;
+  const tf::TraceRow result = tf::end_rows(1, w.plan, w.run, end).back();
+  CHECK(result.name == "wake_explosion");
+  CHECK(ok(result.detail));
+}
+
+TEST_CASE("wake: the game's side is asked for ships only while they matter") {
+  Wake w;
+  CHECK(tf::needs_ships(w.plan, w.run));
+  w.go(20);
+  CHECK_FALSE(tf::needs_ships(w.plan, w.run));
+  CHECK_FALSE(tf::needs_ships(forced_plan("none", 1, TorpedoType::T2), tf::RunState()));
+}
+
 TEST_CASE("turns back and veers off: one turn at 100 to 1500 m, to either side, then straight on") {
   const struct {
     const char* fault;
@@ -2498,6 +2694,16 @@ TEST_CASE("the end of run keys each change their own chance") {
   CHECK(pct(TorpedoType::T5, true) == "11.00");
   CHECK(pct(TorpedoType::T2, true) == "12.00");
   CHECK(pct(TorpedoType::T2, false) == "13.00");
+}
+
+TEST_CASE("the wake explosion's key") {
+  const tf::ParsedText p = tf::parse_text_file("[Rates]\nwake_explosion=35\n");
+  CHECK(p.notes.empty());
+  Wake w;
+  w.plan = tf::order_shot(tf::kDefaultSettings, 1, 1, shot_of(TorpedoType::T5), nullptr,
+                          p.options.rates);
+  w.plan.launch = LaunchFault::None;
+  CHECK(row_of(w.go(5).rows, "roll", "wake_explosion").chance_pct == "35.00");
 }
 
 TEST_CASE("a dud chance can't rise with the angle: it is held to the one before") {
