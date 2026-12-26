@@ -189,6 +189,7 @@ Chance in percent per torpedo. The first column is the name used in the trace an
 
 - **Magnetic premature, late**: G7e 1% from December 1942, and 6% in rough weather until 31 July 1943. G7a 3% from August 1943. Only if set to magnetic and not withdrawn.
 - **Surface runner, G7a and G7e**: 6% instead of 4% from December to March north of 55 N. Then doubled if set shallower than 3 m, or shallower than 4 m in rough weather. At most 12% before the multiplier.
+- **[agent]** A torpedo set to impact shows its premature at 0%, not as impossible, so that a tester can still force it. The torpedo then drops it at the launch, by the rule in [When a torpedo runs](#when-a-torpedo-runs).
 - **T VII**: the late rates for circular run to dead torpedo and failure to launch, too deep included, plus stops early. **[agent]** No premature, no Dud, and a flat 4% for surface running: the decisions give those rules to the G7a and G7e only.
 - **Totals without deep runners, program failures and late prematures**: early G7a 18% (28% if magnetic), early G7e 14% (24%), late 13%, homing 11.4% (13.4% with the T V's premature).
 - **[agent]** The groups follow the design reference, so erratic runs belong to Depth and homing failures to Course. Stops early joined Propulsion and launch.
@@ -223,6 +224,7 @@ Details that matter:
 - **Mirrored pattern**: both the turn angle and the leg heading must be mirrored. Changing the turn alone only makes the first turn come earlier.
 - **Homing torpedoes**: a steering fault must replace the game's homing code, which otherwise sets the course again every 2 s.
 - **Homing on the own boat**: aim at the boat every 2 s and keep the torpedo's depth, so that diving deep escapes it.
+- **Premature**: the game's time to the target means something only while the player has a target locked. Without one it is whatever the dials were left at (31 s in an empty sea at 30 knots), so the lock is read at the order. **[agent]** A target beyond the torpedo's range counts as no usable time, or the premature would never happen.
 - **The block** belongs to the torpedo, not the tube, and is kept apart from the shot table, which is cleared at every order. Time it with the game's date and clock, so that it survives midnight and follows time compression.
 
 ### Standing Errors
@@ -254,6 +256,7 @@ Details that matter:
 - All of these belong to the **Pistol** group. The rolls for Duds and keel explosions are made in advance and take effect only if the case arises.
 - **Dud**: one roll per torpedo, compared with the chance for the angle it hits at. A torpedo that has failed once fails at every later contact. The chance never rises with the angle, so the roll gives one limit, below which this torpedo fails; that limit is written into the game's value pairs, and the game decides on contact. Seen in the game on both sides of the 21 degree limit, and from 2 to 82 degrees.
 - **[agent]** A magnetic torpedo's magnetic part stays on, because the angle isn't known before contact. **It doesn't explode after a failed contact**: 0 of 29 in the game. A contact above about 1.5 degrees takes the whole pistol away in the same step. After a softer one the torpedo slides along the hull with its pistol live, and could still explode magnetically [unseen]. A torpedo that would be a Dud can also pass close to or under the hull without touching it and explode there. That isn't a Dud, and is left alone.
+- **Keel explosion**: the magnetic part is switched off at the first step. **[agent]** Such a torpedo still counts as magnetic for the end of its run, because it is set to that.
 - **Wake**: a straight strip from the stern, 150 m long and 30 m wide, behind ships making 4 knots or more. The torpedo must be armed. **[agent]** The firing boat's own wake doesn't count. The ship's speed wasn't located in memory; work it out from its movement.
 - **Chain**: only the first premature sets off others, never a chained one. At 30 knots the 100 m rule can reach **two** neighbours on each side; at higher speeds usually one. The exploding torpedo only *marks* its neighbours; each explodes in its own next step. Never trigger the game's explosion on another torpedo directly, or it can explode twice.
 - A torpedo with a Launch Fault can still have Situational ones. A circling torpedo can be a Dud.
@@ -266,6 +269,8 @@ A date rule in the **Pistol** group, not a chance. A torpedo set to magnetic sil
 |---|---|
 | G7a | 2 October to 7 November 1939; 1 June 1940 to 31 July 1943. Its 44-knot setting also from 8 November 1939 to 31 May 1940 |
 | G7e | 18 October to 7 November 1939 (simplified); 1 June 1940 to 30 November 1942 |
+
+**[agent]** It doesn't hold with the Pistol group or "Dud torpedoes" off. `ForceFaults` doesn't lift it, not even with `none`; only a forced premature still explodes. Reason: it is a rule of the date and not a fault, and a tester must be able to see a premature on any date.
 
 ### Multiplier and groups
 
@@ -316,7 +321,7 @@ The save keeps a torpedo's position, course, turn rate, depth, speed, range and 
 Optional, in the game folder, for modders and testers. Missing file or key: the built-in value. Unknown key or bad value: ignored, and noted in `ape_act.log`. Numbers use a point whatever the Windows language.
 
 - **Trace section**: `FaultTrace` (0 or 1, default 0), `Seed` (0 = random), `ForceFaults`.
-- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. **[agent]** `surface_runner_winter` and `too_deep_late_1942` are the chances with a season or a later date of their own; the 12% limit holds for edited surface runner chances too. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
+- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. **[agent]** `surface_runner_winter` and `too_deep_late_1942` are the chances with a season or a later date of their own; the 12% limit holds for edited surface runner chances too. `premature_late_g7a`, `premature_late_g7e` and `premature_late_g7e_rough` are the late premature chances. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
 - **`ForceFaults`** lists one entry per shot, in firing order; the last repeats. `+` joins a Launch Fault with Situational ones: `circular_run, none, premature+chain_explosion, dud`. It works only while the trace is on, and ignores chance, date, weather and group switches. A fault impossible for that type is refused and noted.
 - **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle`. Without it the form is rolled. Reason: the final check has to see each form.
 - **[agent]** An entry gives exactly the faults it names: no other Launch or Situational Fault happens to that shot. Standing Errors still apply unless their group is off. `chain_explosion` stands on the shot that explodes first and then sets off every armed neighbour in range. With "Dud torpedoes" off, nothing is forced either. Reason: found while splitting the spec, as the final check needs one clear meaning.
@@ -344,6 +349,7 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
 ```
 
 - **[agent]** The Dud's roll stands under *Rolls*, with the angle below which this torpedo fails. Reason: the roll is made at the order, and the game doesn't tell the module the angle of a hit.
+- **[agent]** The keel explosion's roll stands there too. A premature says at the launch where it will explode and why there. A withdrawn magnetic pistol gets a line under *Inputs*, and one at the launch when it is switched off.
 - **[agent]** A course fault or an erratic run also says at what run it started. Reason: a tester can then compare it with the planned distances.
 - Both start with the version, all settings and the seed used.
 - Faults that can't apply to the type are left out. Those in a switched-off group are listed as "off".
@@ -392,6 +398,7 @@ Checked in OAE 2.0 TEST_3 and byte-identical in GWX-KC 2.5. `sh3.exe` addresses 
 | Answers | 0 fired; 1 refused with no message (use this); 9 too damaged |
 | New salvo | On entry from the salvo call, the count of shots already fired is at `[esp+0x3c]`; 0 means a new salvo |
 | h.sie's fix | Byte `0x63cf12`, on a read-only page. First check that `0x63404a` holds `80 3d 12 cf 63 00 ff`. Remember the old value |
+| Locked target | `sh3.exe` `0x5547ec`: an object, or null without a lock. Read it at the order. First check that `0x511c32` holds `8b 0d ec 47 55 00` |
 | Game mode | `Multiplayer.act` `+0x59854`, 32-bit: 0 single player, 1 multiplayer, 2 replay, 3 loading. Read it at the order |
 
 sh-modloader hooks `sh3sim.act` `+0x21ca3` and `sh3.exe` `0x511ec5` and `0x512241`. None overlaps. `sh3sim.act` may load after `ape.act`, so wait for it on APE's own thread.
@@ -401,7 +408,7 @@ sh-modloader hooks `sh3sim.act` `+0x21ca3` and `sh3.exe` `0x511ec5` and `0x51224
 | Field | Offset | Field | Offset |
 |---|---|---|---|
 | Scene object (position at `+0x5c`, `+0x60`, `+0x64`; `+0x60` is height) | `+0x2c` | Course | `+0xf4` |
-| World | `+0x48` | Time to target, counts down | `+0xf8` |
+| World | `+0x48` | Time to target in s, counts down; meaningless without a locked target | `+0xf8` |
 | Realism settings ("Dud torpedoes" at `+0x28`) | `+0x4c` | Speed | `+0xfc` |
 | Owner; not set yet at the order | `+0x84` | Range | `+0x100` |
 | Type | `+0xa8` | Run | `+0x104` |

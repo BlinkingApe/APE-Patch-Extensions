@@ -41,6 +41,12 @@ struct Rates {
   double too_deep_late = 6;  // est.
   double too_deep_late_1942 = 3;  // est.; from 1 February 1942
 
+  double premature_early = 10;     // T I to LUT II only when set to magnetic, and none
+  double premature_late_g7a = 3;   // while that is withdrawn
+  double premature_late_g7e = 1;
+  double premature_late_g7e_rough = 6;  // instead, in rough weather until 31 July 1943
+  double premature_homing = 2;
+
   double dead_torpedo_early = 3;
   double dead_torpedo_late = 3;
   double dead_torpedo_homing = 0.9;
@@ -61,6 +67,9 @@ struct Rates {
   double dud_late_below_6 = 100;
   double dud_late_6_10 = 50;  // est.
   double dud_late_above_10 = 0.5;
+
+  double no_keel_explosion_early = 7;  // est.
+  double no_keel_explosion_late = 2;  // est.
 };
 
 struct RateKey {
@@ -85,6 +94,11 @@ constexpr RateKey kRateKeys[] = {
     {"surface_runner_t4", &Rates::surface_runner_t4},
     {"too_deep_late", &Rates::too_deep_late},
     {"too_deep_late_1942", &Rates::too_deep_late_1942},
+    {"premature_early", &Rates::premature_early},
+    {"premature_late_g7a", &Rates::premature_late_g7a},
+    {"premature_late_g7e", &Rates::premature_late_g7e},
+    {"premature_late_g7e_rough", &Rates::premature_late_g7e_rough},
+    {"premature_homing", &Rates::premature_homing},
     {"dead_torpedo_early", &Rates::dead_torpedo_early},
     {"dead_torpedo_late", &Rates::dead_torpedo_late},
     {"dead_torpedo_homing", &Rates::dead_torpedo_homing},
@@ -101,6 +115,8 @@ constexpr RateKey kRateKeys[] = {
     {"dud_late_below_6", &Rates::dud_late_below_6},
     {"dud_late_6_10", &Rates::dud_late_6_10},
     {"dud_late_above_10", &Rates::dud_late_above_10},
+    {"no_keel_explosion_early", &Rates::no_keel_explosion_early},
+    {"no_keel_explosion_late", &Rates::no_keel_explosion_late},
 };
 static_assert(std::size(kRateKeys) * sizeof(double) == sizeof(Rates),
               "every chance in Rates needs its key here");

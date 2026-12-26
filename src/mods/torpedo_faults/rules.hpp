@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,6 +46,7 @@ enum class LaunchFault {
   ErraticRun,
   SurfaceRunner,
   TooDeep,
+  Premature,
   DeadTorpedo,
   LaunchFailure,
   StopsEarly
@@ -58,6 +60,7 @@ struct Forced {
   LaunchFault launch = LaunchFault::None;
   bool dud = false;
   int form = -1;  // of the launch fault; -1 = roll it
+  bool no_keel_explosion = false;
 };
 
 // Adds the fault of that name; "none" adds nothing. A Launch Fault's name can be
@@ -90,6 +93,7 @@ struct ShotInputs {
   int time_of_day_s = 0;
   float wind_ms = 0;
   float latitude_deg = 0;        // north is positive
+  bool target_locked = false;    // without, the time to the target means nothing
   bool dud_torpedoes_on = true;  // the game's realism option; off = no faults
 };
 
@@ -130,6 +134,7 @@ struct Plan {
   // What roll_pct() takes, for whatever else a fault has to roll.
   std::uint32_t seed = 0;
   int shot = 0;
+  TorpedoType type = TorpedoType::T1;
 
   LaunchFault launch = LaunchFault::None;
   int form = -1;  // which of the launch fault's forms; -1 = it has none
@@ -150,14 +155,26 @@ struct Plan {
 
   float set_depth_m = 0;      // as ordered
   bool runs_straight = true;  // no pattern and no homing
+  bool target_locked = false;
+
+  // The magnetic pistol doesn't work on this date: set to it, the torpedo still
+  // explodes only on contact.
+  bool magnetic_withdrawn = false;
 
   // Duds. The angle isn't known before the hit, so the one roll is made at the
   // order and turned into the angle below which this torpedo fails; 0 = it never
   // does. That works because a chance never rises with the angle.
   std::vector<DudChance> dud_chances;  // empty = this type has no duds
-  bool duds_off = false;               // the group is switched off
   double dud_rolled = 0;
   float fails_below_deg = 0;
+
+  // Whether it won't explode under a ship, rolled in advance as well. Matters only if
+  // it is set to magnetic. No chance = it can't happen to this type.
+  std::optional<double> keel_pct;
+  double keel_rolled = 0;
+  bool no_keel_explosion = false;
+
+  bool pistol_off = false;  // the group that both belong to is switched off
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
@@ -179,6 +196,8 @@ struct TorpedoState {
   float range_m = 0;
   float yaw_deg = 0;     // where it points
   float course_deg = 0;  // where it is steering to; port is positive in both
+  float to_target_s = 0;  // until it is where its target should be, as calculated
+  float arming_m = 0;     // its pistol works beyond this run
   bool magnetic = false;
   bool armed = false;    // it has a pistol and is past the arming distance
   bool touched = false;  // it hit something since the last step and is still there
@@ -188,6 +207,7 @@ enum class Field {
   // All the pistol's dud chances: certain below this impact angle, none from
   // there on. 0 = never a dud; kEveryAngle = always one, a square hit included.
   FailsBelowDeg,
+  Magnetic,  // the pistol's magnetic part: 0 = off
   // The game's own failure: the magnetic pistol's sensitivity to waves.
   StockWaveSensitivity,
   RangeM,
@@ -195,6 +215,7 @@ enum class Field {
   DiveLimitDeg,  // how steeply it goes up or down at most
   CourseDeg,     // the game turns there from the yaw as it is, without going the short way
   TurnRadiusM,   // the torpedo's speed settles the turn rate this takes
+  ExplodeNow,    // its pistol goes off within this step; the value has no meaning
 };
 
 // How the game's pistol holds its dud chances. On contact it takes the first pair
@@ -230,8 +251,10 @@ struct RunState {
   bool touched = false;  // it has hit something without exploding
   bool hit_armed = false;  // and its pistol was armed then
   bool dud = false;
+  bool set_to_magnetic = false;  // the pistol's setting when it was launched
   double t_s = 0;
   bool fault_begun = false;  // the launch fault, if it waits for a point in the run
+  bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
   Hunt hunt;
   Snake snake;
   TorpedoState last;

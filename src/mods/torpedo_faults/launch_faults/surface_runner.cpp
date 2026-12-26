@@ -15,7 +15,7 @@ constexpr int kLeap = 1;  // the second of them
 
 // G7a and G7e: more in a northern winter, when set shallow, and in rough weather.
 Chance in_weather(const ShotInputs& in, const Rates& rates) {
-  constexpr float kRoughWind = 10, kWinterNorthOf = 55;
+  constexpr float kWinterNorthOf = 55;
   constexpr double kMostPct = 12;
   // The game's sums can leave a depth set to 3 m a hair below that.
   constexpr float kHair = 0.001f;
@@ -26,9 +26,8 @@ Chance in_weather(const ShotInputs& in, const Rates& rates) {
     c.pct = rates.surface_runner_winter;
     c.why = text("winter north of 55 N %g%%", c.pct);
   }
-  const bool rough = in.wind_ms > kRoughWind;
   const bool shallow = in.set_depth_m < 3 - kHair;
-  if (shallow || (rough && in.set_depth_m < 4 - kHair)) {
+  if (shallow || (rough(in) && in.set_depth_m < 4 - kHair)) {
     c.pct *= 2;
     if (!c.why.empty()) c.why += ", ";
     c.why += text("doubled (set %.1f m%s) = %g%%", in.set_depth_m, shallow ? "" : ", rough", c.pct);

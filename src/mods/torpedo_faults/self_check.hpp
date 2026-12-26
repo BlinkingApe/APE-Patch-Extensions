@@ -37,7 +37,9 @@ struct Expected {
   std::optional<float> course_deg;  // empty = not checked
   std::optional<Circle> circle;     // instead of a course
   float range_m = 0;                // it stops there
-  bool explodes = false;            // by itself, with no ship near
+  std::optional<float> explodes_at_m;  // by itself, unless it hits something first
+  bool explodes = false;            // the same, and it is there: this very step
+  bool impact_only = false;         // its magnetic part was switched off
   int leaps_left = 0;               // out of the water, before its range ends
 };
 

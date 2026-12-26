@@ -66,10 +66,16 @@ one repeats for all later shots.
 | `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both` |
 | `surface_runner` | Forms: `flat` runs along the surface; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
 | `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
+| `premature` | Explodes on the way: after arming, and before 90% of the way to the target. Without a locked target within its range: before 60% of its range |
 | `dead_torpedo` | Leaves the tube and sinks |
 | `launch_failure` | The shot doesn't leave the tube, and nothing says so. That torpedo can't be fired for 2 to 5 minutes of game time; the other tubes work |
 | `stops_early` | T VII only: stops at 20 to 90% of its range and sinks |
 | `dud` | Doesn't explode when it hits |
+| `no_keel_explosion` | Its magnetic pistol doesn't notice a ship above it. It still explodes when it hits |
+
+A `premature` needs the pistol set to magnetic, except on a T V or T XI. Set to impact, the
+torpedo drops it at the launch, and the trace says so. `no_keel_explosion` makes no difference
+to an impact pistol.
 
 Which side, how far and from where is always rolled, so it depends on the seed and the shot.
 
@@ -94,6 +100,11 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `surface_runner_t4` | 0.3 | T IV |
 | `too_deep_late` | 6 *est.* | As for `circular_run_late`. None before |
 | `too_deep_late_1942` | 3 *est.* | The same from 1 February 1942 |
+| `premature_early` | 10 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
+| `premature_late_g7a` | 3 | T I, FAT I, LUT I from 1 August 1943 |
+| `premature_late_g7e` | 1 | T II, T III, FAT II, LUT II from 1 December 1942 |
+| `premature_late_g7e_rough` | 6 | Instead of that one, with wind above 10 m/s until 31 July 1943 |
+| `premature_homing` | 2 | T V, T XI, whatever the pistol setting |
 | `dead_torpedo_early` | 3 | As for `circular_run_early` |
 | `dead_torpedo_late` | 3 | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
@@ -110,10 +121,23 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `dud_late_below_6` | 100 | Duds from 1 June 1940, hitting at less than 6 degrees |
 | `dud_late_6_10` | 50 *est.* | 6 to 10 degrees |
 | `dud_late_above_10` | 0.5 | Above 10 degrees |
+| `no_keel_explosion_early` | 7 *est.* | As for `circular_run_early`, set to magnetic |
+| `no_keel_explosion_late` | 2 *est.* | The same from 1 June 1940 |
 
 The first three surface runner chances are doubled for a torpedo set shallower than 3 m, or
 shallower than 4 m with wind above 10 m/s, but not for the T VII. Such a chance is held to
 12%, before the **Fault rate**.
+
+Except for the homing torpedoes, prematures happen only to a torpedo set to magnetic, and not
+while its magnetic pistol is withdrawn:
+
+| | Withdrawn |
+|---|---|
+| T I, FAT I, LUT I | 2 October to 7 November 1939; 1 June 1940 to 31 July 1943. At 44 knots also from 8 November 1939 to 31 May 1940 |
+| T II, T III, FAT II, LUT II | 18 October to 7 November 1939; 1 June 1940 to 30 November 1942 |
+
+A torpedo set to magnetic then explodes only on contact, whatever `ForceFaults` says. Only a
+forced `premature` still happens. The withdrawal belongs to the **Pistol** group.
 
 A Dud chance can't be higher than the one for a smaller angle. If it is, the smaller one
 counts, and `ape_act.log` says so. Dates, weather limits and distances can't be changed.
@@ -141,16 +165,20 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
 ```
 === SHOT 1  T II, tube 1, salvo 1, 1942-06-15 ===================
   Inputs    magnetic pistol, set 4.0 m, 30 kn, wind 0.4 m/s, 50.0 N, multiplier 1.0
+            magnetic_pistol: withdrawn on this date: works as impact
   Launch    rolled 1.87, faults cover 0 to 3.00 -> dead_torpedo
             dead_torpedo       3.00%    0.00 -  3.00   <<<
   Rolls     dud: rolled 23.91 -> fails if it hits below 6 degrees (below 6: 100.00%, 10: 50.00%, 90: 0.50%)
+            no_keel_explosion: rolled 61.05 -> works (2.00%)
      0.0 s  launched: run 0.0 m, depth 0.2 m, 30.0 kn
+     0.0 s  magnetic_pistol: withdrawn: explodes only on contact
      0.0 s  dead_torpedo: range set to 0 m
      0.0 s  stopped: run 0.3 m, depth 0.1 m, 0.0 kn
   RESULT    dead torpedo: sank: run 17.2 m, depth 300.0 m, 0.0 kn [check: ok]
 ```
 
-- **Inputs**: what the chances depend on, then any rule that changed one.
+- **Inputs**: what the chances depend on, then any rule that changed one, and whether the
+  magnetic pistol is withdrawn.
 - **Standing**: errors every torpedo of that kind has, if there are any. `depth_error` is how
   much deeper than set it runs. It never lifts a torpedo above 1 m, so the change can turn out
   smaller; the line after the launch says to what depth it steers.
@@ -177,6 +205,8 @@ trace files and `ape_act.log`. Typical ones:
 | `... m deep after ..., 4.0 m was planned` | The wrong depth. At 25 m it is h.sie's own failure, which should be off |
 | `reached its range, but planned leaps still to come` | A leaping surface runner that didn't leave the water |
 | `exploded early with no ship near` | The game's own early explosion, which should be off. The coast and the sea bed can also cause it |
+| `was to explode at` | A premature that didn't go off |
+| `its magnetic pistol is on` | It was withdrawn or had no keel explosion, but isn't switched off |
 | `hit and didn't explode, but no dud was planned` | The game's own Dud, which should be off |
 | `off its planned course`, `off its planned circle`, `but swings of ... were planned`, `still running after`, `stopped after` | A fault that didn't work, or that nobody planned |
 
@@ -186,3 +216,5 @@ The check doesn't see everything:
 - An explosion within 40 m of a ship's hull always counts as a hit.
 - The trace doesn't know the angle of a hit. It gives the angle below which that torpedo
   fails.
+- A torpedo that passes under a ship without its keel explosion looks like a miss. The trace
+  says at the launch that the magnetic part was switched off.
