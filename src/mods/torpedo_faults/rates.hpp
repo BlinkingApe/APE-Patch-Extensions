@@ -21,6 +21,16 @@ namespace ape {
 namespace torpedo_faults {
 
 struct Rates {
+  double surface_runner_early = 4;
+  double surface_runner_late = 4;
+  double surface_runner_winter = 6;  // instead of the two above, from December to
+                                     // March north of 55 N
+  double surface_runner_homing = 0.3;
+  double surface_runner_t4 = 0.3;
+
+  double too_deep_late = 6;  // est.
+  double too_deep_late_1942 = 3;  // est.; from 1 February 1942
+
   double dead_torpedo_early = 3;
   double dead_torpedo_late = 3;
   double dead_torpedo_homing = 0.9;
@@ -42,6 +52,13 @@ struct RateKey {
 };
 
 constexpr RateKey kRateKeys[] = {
+    {"surface_runner_early", &Rates::surface_runner_early},
+    {"surface_runner_late", &Rates::surface_runner_late},
+    {"surface_runner_winter", &Rates::surface_runner_winter},
+    {"surface_runner_homing", &Rates::surface_runner_homing},
+    {"surface_runner_t4", &Rates::surface_runner_t4},
+    {"too_deep_late", &Rates::too_deep_late},
+    {"too_deep_late_1942", &Rates::too_deep_late_1942},
     {"dead_torpedo_early", &Rates::dead_torpedo_early},
     {"dead_torpedo_late", &Rates::dead_torpedo_late},
     {"dead_torpedo_homing", &Rates::dead_torpedo_homing},

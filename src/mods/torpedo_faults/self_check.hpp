@@ -17,14 +17,19 @@ struct RunState;
 struct TorpedoState;
 struct Ending;
 
+// How closely a torpedo keeps to its depth, once it is there.
+constexpr float kDepthTolerance = 1.0f;
+
 // What the torpedo should be doing now. The first step fills it in for a torpedo
 // without a fault, and a fault changes it in the same step as it writes to the
 // torpedo. A new depth or course may take the time the torpedo needs to get there.
 struct Expected {
   std::optional<float> depth_m;     // empty = not checked
+  float depth_tolerance_m = kDepthTolerance;
   std::optional<float> course_deg;  // the same
   float range_m = 0;                // it stops there
   bool explodes = false;            // by itself, with no ship near
+  int leaps_left = 0;               // out of the water, before its range ends
 };
 
 struct SelfCheck {

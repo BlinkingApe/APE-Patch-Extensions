@@ -37,7 +37,7 @@ enum class TorpedoType : int {
 const char* type_name(TorpedoType type);  // as the player knows it: "T II"
 
 // Launch Faults: settled when the shot is ordered, at most one per torpedo.
-enum class LaunchFault { None, DeadTorpedo };
+enum class LaunchFault { None, SurfaceRunner, TooDeep, DeadTorpedo };
 
 // The name used in the trace and the text file; "none" for None.
 const char* name_of(LaunchFault fault);
@@ -131,6 +131,7 @@ struct Plan {
   std::vector<std::string> not_possible;
 
   std::vector<StandingError> standing;
+  float depth_error_m = 0;  // positive is too deep
 
   float set_depth_m = 0;      // as ordered
   bool runs_straight = true;  // no pattern and no homing
@@ -175,6 +176,8 @@ enum class Field {
   // The game's own failure: the magnetic pistol's sensitivity to waves.
   StockWaveSensitivity,
   RangeM,
+  SetDepthM,  // below 0 is above the water
+  DiveLimitDeg,  // how steeply it goes up or down at most
 };
 
 // How the game's pistol holds its dud chances. On contact it takes the first pair
@@ -201,6 +204,7 @@ struct RunState {
   bool dud = false;
   double t_s = 0;
   TorpedoState last;
+  float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;
 };
 

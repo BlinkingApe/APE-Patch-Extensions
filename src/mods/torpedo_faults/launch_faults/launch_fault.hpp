@@ -48,6 +48,15 @@ struct Moment {
   bool first;     // the torpedo has just been launched
 
   void write(Field field, float value) { out.writes.push_back({field, value}); }
+  // A value of this plan's own, evenly spread from `least` to `most`. The same purpose
+  // always gives the same one.
+  float between(float least, float most, const char* purpose) const;
+  // From now on it steers to this depth, and the self-check expects it there, give or
+  // take the tolerance.
+  void go_to_depth(float depth_m, float tolerance_m = kDepthTolerance);
+  // From now on it steers this much deeper than it did; less than 0 = shallower,
+  // but never above 1 m. Returns the change, which that limit can have made smaller.
+  float go_deeper(float by_m);
   // A row for the trace: what the fault has just done.
   void did(const char* name, const std::string& detail);
 };
@@ -63,11 +72,20 @@ struct LaunchFaultRule {
   Forms forms;
 };
 
+extern const LaunchFaultRule kSurfaceRunner;
+extern const LaunchFaultRule kTooDeep;
 extern const LaunchFaultRule kDeadTorpedo;
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
+
+bool is_g7a(TorpedoType type);  // T I, FAT I and LUT I
+// A G7a on the fastest of its three speeds, 44 knots.
+bool g7a_fast(const ShotInputs& in);
+
+// Dates that rates change on: whether it is that day or later.
+bool from(const Date& date, int year, int month, int day);
 
 }  // namespace torpedo_faults
 }  // namespace ape
