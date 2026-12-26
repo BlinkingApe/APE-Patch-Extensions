@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+#include "mods/torpedo_faults/pattern.hpp"
+
 namespace ape {
 namespace torpedo_faults {
 
@@ -36,6 +38,7 @@ struct Expected {
   float depth_swing_m = 0;          // it keeps swinging this far either side of that
   std::optional<float> course_deg;  // empty = not checked
   std::optional<Circle> circle;     // instead of a course
+  std::optional<Pattern> pattern;   // it changes the course as it goes on
   float range_m = 0;                // it stops there
   std::optional<float> explodes_at_m;  // by itself, unless it hits something first
   bool explodes = false;            // the same, and it is there: this very step
@@ -54,6 +57,7 @@ struct SelfCheck {
     float left = 0;
   };
   Slack depth, course;
+  float leg_from_m = 0;  // where the present leg of its pattern began
   int swung_to = 0;  // the last side of its depth a hunting torpedo was on: 1 = deeper
   float swung_at_m = 0;
   float stopped_at_m = 0;
@@ -65,6 +69,10 @@ void start_check(const Plan& plan, const TorpedoState& now, SelfCheck& check);
 // At every later step, before the faults get theirs. `run` still has the last step's
 // state.
 void check_step(RunState& run, const TorpedoState& now);
+
+// At the end of every step, after the faults have had theirs: takes the expected pattern
+// on, from what the torpedo does and not from how far the game says its pattern is.
+void follow_pattern(SelfCheck& check, const TorpedoState& now);
 
 // When the torpedo is gone: what didn't go as planned, or empty.
 std::string mismatch_at_end(const Plan& plan, const RunState& run, const Ending& ending);

@@ -22,6 +22,9 @@ std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
 enum { kHunt, kSnake, kBoth };
 constexpr Forms kForms = {{{"hunt", 1}, {"snake", 1}, {"both", 1}}};
 
+// A pattern waits for the exact course before it goes on, and snaking would upset that.
+bool has_form(TorpedoType type, int form) { return form == kHunt || !has_pattern(type); }
+
 void begin(Moment& m) {
   std::string how;
   if (m.plan.form != kSnake) {
@@ -55,7 +58,7 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kErraticRun = {
-    LaunchFault::ErraticRun, "erratic_run", &Settings::depth, chance, step, kForms};
+    LaunchFault::ErraticRun, "erratic_run", &Settings::depth, chance, step, kForms, has_form};
 
 }  // namespace torpedo_faults
 }  // namespace ape

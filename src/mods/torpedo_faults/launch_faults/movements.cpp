@@ -8,8 +8,14 @@ namespace torpedo_faults {
 
 namespace {
 
-void steer_to(Moment& m, float course_deg) {
+// The game no longer sets its course, for a pattern or for homing.
+void take_over(Moment& m) {
   m.run.game_steers = false;
+  m.run.check.expected.pattern.reset();
+}
+
+void steer_to(Moment& m, float course_deg) {
+  take_over(m);
   m.write(Field::CourseDeg, course_deg);
   m.run.check.expected.course_deg = course_deg;
 }
@@ -39,7 +45,7 @@ const char* side_name(int side) { return side > 0 ? "port" : "starboard"; }
 void circle(Moment& m, int side, float radius_m) {
   // A course so far round that its range is out before it gets there.
   constexpr float kNeverReachedDeg = 57296;
-  m.run.game_steers = false;
+  take_over(m);
   m.write(Field::CourseDeg, m.now.yaw_deg + side * kNeverReachedDeg);
   m.write(Field::TurnRadiusM, radius_m);
   m.run.check.expected.course_deg.reset();

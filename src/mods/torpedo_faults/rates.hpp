@@ -49,6 +49,8 @@ struct Rates {
   double premature_late_g7e_rough = 6;  // instead, in rough weather until 31 July 1943
   double premature_homing = 2;
 
+  double program_failure_late = 4;  // est.; none before
+
   double dead_torpedo_early = 3;
   double dead_torpedo_late = 3;
   double dead_torpedo_homing = 0.9;
@@ -103,6 +105,7 @@ constexpr RateKey kRateKeys[] = {
     {"premature_late_g7e", &Rates::premature_late_g7e},
     {"premature_late_g7e_rough", &Rates::premature_late_g7e_rough},
     {"premature_homing", &Rates::premature_homing},
+    {"program_failure_late", &Rates::program_failure_late},
     {"dead_torpedo_early", &Rates::dead_torpedo_early},
     {"dead_torpedo_late", &Rates::dead_torpedo_late},
     {"dead_torpedo_homing", &Rates::dead_torpedo_homing},

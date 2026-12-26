@@ -68,6 +68,8 @@ struct TorpedoClass {
   Address destructor_slot;
 };
 constexpr int kClassCount = 4;
+constexpr int kLut = 1, kFat = 2;
+// The destructor slot is each table's first, so a torpedo's own first field points there.
 constexpr TorpedoClass kClasses[kClassCount] = {
     {"straight-running", 0x37724, 0x2F190, 0x376B0},
     {"LUT", 0x3768C, 0x231A0, 0x37618},
@@ -106,6 +108,13 @@ constexpr Address kRange = 0x100;
 constexpr Address kRun = 0x104;
 constexpr Address kYaw = 0x108;
 constexpr Address kTurnRate = 0x110;
+// Only in a FAT or LUT.
+constexpr Address kPatternRadius = 0x120;
+constexpr Address kPatternFirstRun = 0x124;
+constexpr Address kPatternHeading = 0x128;
+constexpr Address kPatternLeg = 0x12C;
+constexpr Address kPatternTurn = 0x130;
+constexpr Address kPatternPhase = 0x134;  // 0 to 3, in the order of Pattern::Phase
 constexpr float kDegreesPerRadian = 57.2957795f;
 constexpr float kMetresPerUnit = 10.0f;
 constexpr float kUnitsPerKnot = 0.0515f;  // per second
@@ -157,6 +166,12 @@ constexpr FieldUse kFieldUses[] = {
     {"the torpedo's turn rate", "D8 8D 10 01 00 00 D9 5C 24 10"},
     {"the torpedo's run, range and speed",
      "D9 85 04 01 00 00 D8 9D 00 01 00 00 DF E0 F6 C4 41 75 1C D9 05 ?? ?? ?? ?? D9 85 FC 00 00 00"},
+    {"the pattern's phase", "8B 91 34 01 00 00 83 FA 03 0F 87"},
+    {"the pattern's first run", "D9 81 04 01 00 00 D8 99 24 01 00 00"},
+    {"the pattern's heading, turn and radius",
+     "D9 81 28 01 00 00 C7 81 34 01 00 00 01 00 00 00 D8 A1 30 01 00 00 D9 99 F4 00 00 00 "
+     "D9 81 FC 00 00 00 D8 B1 20 01 00 00"},
+    {"the pattern's legs", "D8 99 2C 01 00 00 DF E0 F6 C4 01 75"},
     {"the torpedo's scene object and blast effect",
      "8B 45 2C 83 C0 5C 50 55 C7 85 D8 00 00 00 00 00 00 00"},
     {"the torpedo's pistol and its arming distance",
@@ -442,6 +457,27 @@ __declspec(naked) void fire_wrapper() {
 
 // -- When a torpedo runs -----------------------------------------------------
 
+// By its class: a torpedo of another one is too small to hold a pattern.
+bool has_pattern(void* torpedo) {
+  const Address its_class = field<Address>(torpedo, 0);
+  return its_class == g_state->sim + kClasses[kLut].destructor_slot ||
+         its_class == g_state->sim + kClasses[kFat].destructor_slot;
+}
+
+std::optional<Pattern> pattern_of(void* torpedo) {
+  if (!has_pattern(torpedo)) return std::nullopt;
+  const auto phase = field<std::uint32_t>(torpedo, kPatternPhase);
+  if (phase > 3) return std::nullopt;  // the game leaves such a torpedo alone, too
+  Pattern p;
+  p.phase = static_cast<Pattern::Phase>(phase);
+  p.first_run_m = field<float>(torpedo, kPatternFirstRun) * kMetresPerUnit;
+  p.leg_m = field<float>(torpedo, kPatternLeg) * kMetresPerUnit;
+  p.radius_m = field<float>(torpedo, kPatternRadius) * kMetresPerUnit;
+  p.heading_deg = field<float>(torpedo, kPatternHeading) * kDegreesPerRadian;
+  p.turn_deg = field<float>(torpedo, kPatternTurn) * kDegreesPerRadian;
+  return p;
+}
+
 void apply(void* torpedo, const Write& w) {
   void* const pistol = field<void*>(torpedo, kPistol);
   switch (w.field) {
@@ -467,6 +503,12 @@ void apply(void* torpedo, const Write& w) {
       // In radians per second, from the speed in units per second.
       field<float>(torpedo, kTurnRate) =
           field<float>(torpedo, kSpeed) / (w.value / kMetresPerUnit);
+      break;
+    case Field::PatternHeadingDeg:
+      if (has_pattern(torpedo)) field<float>(torpedo, kPatternHeading) = w.value / kDegreesPerRadian;
+      break;
+    case Field::PatternTurnDeg:
+      if (has_pattern(torpedo)) field<float>(torpedo, kPatternTurn) = w.value / kDegreesPerRadian;
       break;
     case Field::ExplodeNow:
       // Armed, and with a peak above every reading: the magnetic pistol fires when the
@@ -504,6 +546,7 @@ TorpedoState state_of(void* torpedo) {
     now.at = {field<float>(scene, kSceneX) * kMetresPerUnit,
               field<float>(scene, kSceneZ) * kMetresPerUnit};
   now.own_boat = own_boat(torpedo);
+  now.pattern = pattern_of(torpedo);
   now.set_depth_m = field<float>(torpedo, kSetDepth) * kMetresPerUnit;
   now.range_m = field<float>(torpedo, kRange) * kMetresPerUnit;
   now.yaw_deg = field<float>(torpedo, kYaw) * kDegreesPerRadian;

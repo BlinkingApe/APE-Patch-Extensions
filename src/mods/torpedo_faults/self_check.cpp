@@ -100,7 +100,8 @@ void start_check(const Plan& plan, const TorpedoState& now, SelfCheck& check) {
   // this depth. Then what was ordered counts.
   constexpr float kHsieDepth = 25;
   if (std::fabs(now.set_depth_m - kHsieDepth) < 0.1f) check.expected.depth_m = plan.set_depth_m;
-  if (plan.runs_straight) check.expected.course_deg = now.course_deg;
+  check.expected.pattern = now.pattern;
+  if (plan.runs_straight || now.pattern) check.expected.course_deg = now.course_deg;
   check.expected.range_m = now.range_m;
   stray(check, now, 0);
 }
@@ -123,6 +124,27 @@ void check_step(RunState& run, const TorpedoState& now) {
   if (wrong.empty() && c.expected.impact_only && now.magnetic)
     wrong = text("its magnetic pistol is on after %.0f m, but was switched off", now.run_m);
   if (c.mismatch.empty()) c.mismatch = wrong;
+}
+
+void follow_pattern(SelfCheck& check, const TorpedoState& now) {
+  using Phase = Pattern::Phase;
+  constexpr float kOnCourseDeg = 0.05f;
+  std::optional<float>& course = check.expected.course_deg;
+  if (!check.expected.pattern || !course) return;
+  Pattern& p = *check.expected.pattern;
+  const auto turn = [&](Phase phase) {
+    p.phase = phase;
+    course = p.heading_deg - p.turn_deg;
+    p.turn_deg = -p.turn_deg;
+  };
+  if (p.phase == Phase::FirstRun) {
+    if (now.run_m > p.first_run_m) turn(Phase::FirstTurn);
+  } else if (p.phase == Phase::Leg) {
+    if (now.run_m >= check.leg_from_m + p.leg_m) turn(Phase::Turn);
+  } else if (std::fabs(now.yaw_deg - *course) < kOnCourseDeg) {
+    check.leg_from_m = p.phase == Phase::FirstTurn ? now.run_m - p.leg_m / 2 : now.run_m;
+    p.phase = Phase::Leg;
+  }
 }
 
 bool exploded(const RunState& run, const Ending& ending) {

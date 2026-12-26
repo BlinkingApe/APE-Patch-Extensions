@@ -220,7 +220,7 @@ Details that matter:
 - **Hunting**: aim 10 m past the wanted depth and turn round on reaching the swing. That gave the wanted swing at about 13 s each. Keep the centre at least the swing plus 0.5 m deep, so it doesn't break the surface.
 - **Snaking**: make the first leg half as long as the rest, or the whole snake lies to one side of the course.
 - **Leaping**: aim 8 m above the water until it is out, then down to 5 m, then up again. It left the water every 7-9 s and stayed stable, also in rough sea. **[agent]** It starts by going down to 5 m: in rough sea the tube itself can be out of the water, which counted as a leap.
-- **FAT and LUT**: when a steering fault starts, the pattern stops. An erratic FAT or LUT only hunts in depth, because the pattern waits for an exact course and snaking would upset it.
+- **FAT and LUT**: when a steering fault starts, the pattern stops. An erratic FAT or LUT only hunts in depth, because the pattern waits for an exact course and snaking would upset it. **[agent]** Forced to snake, it hunts and the trace says so. Neither it nor a surface runner goes deeper in the turns: both already keep to a depth of their own.
 - **Mirrored pattern**: both the turn angle and the leg heading must be mirrored. Changing the turn alone only makes the first turn come earlier.
 - **Homing torpedoes**: a steering fault must replace the game's homing code, which otherwise sets the course again every 2 s.
 - **Homing on the own boat**: aim at the boat every 2 s and keep the torpedo's depth, so that diving deep escapes it.
@@ -232,7 +232,7 @@ Details that matter:
 | Name | Group | Size |
 |---|---|---|
 | `depth_error` | Depth | One value for the whole run. Early: 0-2.7 m too deep, evenly spread; G7a on its fast setting 0-1.9 m. Late: up to 1.5 m either way, triangular around 0. Never lifts a torpedo above 1 m. A surface runner ignores it |
-| `pattern_drift` | Pattern | FAT and LUT: 0.3-1.5 m deeper, during turns only. LUT also: angle off by up to 2.75 degrees either way, and port loops 0-15% wider. One set of values per torpedo |
+| `pattern_drift` | Pattern | FAT and LUT: 0.3-1.5 m deeper, during turns only. LUT also: angle off by up to 2.75 degrees either way, and port loops 0-15% wider. One set of values per torpedo. **[agent]** The angle turns the whole pattern |
 
 ### Situational Faults: rolled only if the torpedo gets that far
 
@@ -323,7 +323,7 @@ Optional, in the game folder, for modders and testers. Missing file or key: the 
 - **Trace section**: `FaultTrace` (0 or 1, default 0), `Seed` (0 = random), `ForceFaults`.
 - **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. **[agent]** `surface_runner_winter` and `too_deep_late_1942` are the chances with a season or a later date of their own; the 12% limit holds for edited surface runner chances too. `premature_late_g7a`, `premature_late_g7e` and `premature_late_g7e_rough` are the late premature chances. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
 - **`ForceFaults`** lists one entry per shot, in firing order; the last repeats. `+` joins a Launch Fault with Situational ones: `circular_run, none, premature+chain_explosion, dud`. It works only while the trace is on, and ignores chance, date, weather and group switches. A fault impossible for that type is refused and noted.
-- **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle`. Without it the form is rolled. Reason: the final check has to see each form.
+- **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle` (`:mirror`, `:straight`). Without it the form is rolled. Reason: the final check has to see each form.
 - **[agent]** An entry gives exactly the faults it names: no other Launch or Situational Fault happens to that shot. Standing Errors still apply unless their group is off. `chain_explosion` stands on the shot that explodes first and then sets off every armed neighbour in range. With "Dud torpedoes" off, nothing is forced either. Reason: found while splitting the spec, as the final check needs one clear meaning.
 
 ### Fault Trace
@@ -353,7 +353,7 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
 - **[agent]** A course fault or an erratic run also says at what run it started. Reason: a tester can then compare it with the planned distances.
 - Both start with the version, all settings and the seed used.
 - Faults that can't apply to the type are left out. Those in a switched-off group are listed as "off".
-- **Self-check**: each shot ends with `ok` or `MISMATCH` and why, comparing the plan with the torpedo's real movement and ending. Also a mismatch: stock or h.sie failing a torpedo, seen as an unplanned 25 m depth or an unplanned early explosion. **[agent]** An explosion is early when no ship's hull is within 40 m; the game doesn't say why a torpedo exploded. The courses of FAT, LUT and homing torpedoes aren't checked while they steer by themselves.
+- **Self-check**: each shot ends with `ok` or `MISMATCH` and why, comparing the plan with the torpedo's real movement and ending. Also a mismatch: stock or h.sie failing a torpedo, seen as an unplanned 25 m depth or an unplanned early explosion. **[agent]** An explosion is early when no ship's hull is within 40 m; the game doesn't say why a torpedo exploded. A FAT or LUT is checked against its pattern, mirrored or not, but not for how wide its turns are; ticket 28 added that, as it shows whether a program failure really came. A homing torpedo's course isn't checked while it steers by itself.
 - Refused orders during a block, and loaded torpedoes, get a note but no shot number.
 - **[agent]** The files go to a subfolder of the game folder, `ape-torpedo-trace`. APE already logs to the game folder, and new pairs at every start would clutter it. Ticket 07 left this open.
 - **[agent]** Instead of the optional `.bat` that follows the table live, the tester notes give the one-line command. APE has had false virus alarms, and shipping a script invites more.

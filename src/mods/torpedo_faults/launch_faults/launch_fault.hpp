@@ -75,6 +75,8 @@ struct LaunchFaultRule {
   // Every step while the torpedo runs, until it hits something or stops.
   void (*step)(Moment&);
   Forms forms;
+  // Whether this type can show that form; null = every type can show all of them.
+  bool (*has_form)(TorpedoType type, int form) = nullptr;
 };
 
 extern const LaunchFaultRule kCircularRun;
@@ -85,6 +87,7 @@ extern const LaunchFaultRule kErraticRun;
 extern const LaunchFaultRule kSurfaceRunner;
 extern const LaunchFaultRule kTooDeep;
 extern const LaunchFaultRule kPremature;
+extern const LaunchFaultRule kProgramFailure;
 extern const LaunchFaultRule kDeadTorpedo;
 extern const LaunchFaultRule kLaunchFailure;
 extern const LaunchFaultRule kStopsEarly;
@@ -98,6 +101,8 @@ enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
 bool is_g7a(TorpedoType type);  // T I, FAT I and LUT I
 bool is_g7e(TorpedoType type);  // T II, T III, FAT II and LUT II
+bool is_lut(TorpedoType type);
+bool has_pattern(TorpedoType type);  // FAT and LUT
 // A G7a on the fastest of its three speeds, 44 knots.
 bool g7a_fast(const ShotInputs& in);
 

@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "mods/torpedo_faults/pattern.hpp"
 #include "mods/torpedo_faults/rates.hpp"
 #include "mods/torpedo_faults/self_check.hpp"
 #include "mods/torpedo_faults/settings.hpp"
@@ -48,6 +49,7 @@ enum class LaunchFault {
   SurfaceRunner,
   TooDeep,
   Premature,
+  ProgramFailure,
   DeadTorpedo,
   LaunchFailure,
   StopsEarly
@@ -130,6 +132,13 @@ struct DudChance {
   double pct;
 };
 
+// What is off with every pattern.
+struct PatternDrift {
+  float deeper_m = 0;     // while it turns
+  float heading_deg = 0;  // the whole pattern, to port
+  float port_wider = 0;   // the part by which turns to port are wider: 0.1 = a tenth
+};
+
 // What will go wrong with one shot. Settled at the order and never changed.
 struct Plan {
   // What roll_pct() takes, for whatever else a fault has to roll.
@@ -153,6 +162,7 @@ struct Plan {
 
   std::vector<StandingError> standing;
   float depth_error_m = 0;  // positive is too deep
+  PatternDrift drift;
 
   float set_depth_m = 0;      // as ordered
   bool runs_straight = true;  // no pattern and no homing
@@ -206,6 +216,7 @@ struct TorpedoState {
   bool magnetic = false;
   bool armed = false;    // it has a pistol and is past the arming distance
   bool touched = false;  // it hit something since the last step and is still there
+  std::optional<Pattern> pattern;  // of a FAT or LUT
   Point at;
   std::optional<Point> own_boat;  // the player's; empty = there is none any more
 };
@@ -225,6 +236,8 @@ enum class Field {
   DiveLimitDeg,  // how steeply it goes up or down at most
   CourseDeg,     // the game turns there from the yaw as it is, without going the short way
   TurnRadiusM,   // the torpedo's speed settles the turn rate this takes
+  PatternHeadingDeg,  // these two only for a torpedo that has a pattern
+  PatternTurnDeg,
   ExplodeNow,    // its pistol goes off within this step; the value has no meaning
 };
 
@@ -271,6 +284,9 @@ struct RunState {
   double aims_again_s = 0;  // when a torpedo that homes on a point takes its next aim
   Hunt hunt;
   Snake snake;
+  bool drifting = false;  // it is in a turn of its pattern
+  float drifted_m = 0;    // and this much deeper for it
+  bool has_drifted = false;
   TorpedoState last;
   float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;

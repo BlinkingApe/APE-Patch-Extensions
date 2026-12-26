@@ -1204,6 +1204,7 @@ struct Torpedo {
   // From 400 m on the game's own homing sets this course at every step, as long as the
   // rules let it steer.
   std::optional<float> game_homes_to_deg;
+  float leg_from_m = 0;  // where the leg of its pattern, t.pattern, began
   // Where the player's boat is; it starts at 0, 0, heading north.
   std::optional<tf::Point> boat = tf::Point{0, 0};
   // What the rules have written since the first step, with the state it was in then.
@@ -1245,9 +1246,12 @@ struct Torpedo {
       if (w.field == tf::Field::DiveLimitDeg) dive_limit_deg = w.value;
       if (w.field == tf::Field::CourseDeg) t.course_deg = w.value;
       if (w.field == tf::Field::TurnRadiusM) turn_radius_m = w.value;
+      if (w.field == tf::Field::PatternHeadingDeg) t.pattern->heading_deg = w.value;
+      if (w.field == tf::Field::PatternTurnDeg) t.pattern->turn_deg = w.value;
       if (w.field == tf::Field::ExplodeNow) exploded = true;
     }
     if (game_homes_to_deg && t.run_m > 400 && run.game_steers) t.course_deg = *game_homes_to_deg;
+    if (t.pattern && run.game_steers) run_pattern(*t.pattern);
   }
   std::vector<Written> written_to(tf::Field field) const {
     std::vector<Written> out;
@@ -1291,6 +1295,25 @@ struct Torpedo {
   }
 
  private:
+  // As the game does it: it turns to and fro about the pattern's heading.
+  void run_pattern(tf::Pattern& p) {
+    using Phase = tf::Pattern::Phase;
+    const auto turn = [&](Phase phase) {
+      p.phase = phase;
+      t.course_deg = p.heading_deg - p.turn_deg;
+      p.turn_deg = -p.turn_deg;
+    };
+    if (p.phase == Phase::FirstRun) {
+      if (t.run_m <= p.first_run_m) return;
+      turn(Phase::FirstTurn);
+      turn_radius_m = p.radius_m;
+    } else if (p.phase == Phase::Leg) {
+      if (t.run_m - leg_from_m >= p.leg_m) turn(Phase::Turn);
+    } else if (t.yaw_deg == t.course_deg) {
+      leg_from_m = p.phase == Phase::FirstTurn ? t.run_m - p.leg_m / 2 : t.run_m;
+      p.phase = Phase::Leg;
+    }
+  }
   void move() {
     const float to = stuck_at_m > -100 ? stuck_at_m : t.set_depth_m;
     const float step_m = 15.4f * dt_s, to_go = to - t.depth_m;
@@ -1298,7 +1321,8 @@ struct Torpedo {
     t.depth_m += step_m * 0.01745f * dive_limit_deg * (to_go > 10 ? 1 : to_go < -10 ? -1 : to_go / 10);
     const float turn = t.course_deg - t.yaw_deg;
     const float most = step_m / turn_radius_m * 57.29578f;
-    if (t.run_m > 10) t.yaw_deg += turn > most ? most : turn < -most ? -most : turn;
+    if (t.run_m > 10)
+      t.yaw_deg = turn > most ? t.yaw_deg + most : turn < -most ? t.yaw_deg - most : t.course_deg;
     t.at.x -= step_m * std::sin(t.yaw_deg / 57.29578f);  // port is positive
     t.at.z += step_m * std::cos(t.yaw_deg / 57.29578f);
   }
@@ -1366,10 +1390,10 @@ TEST_CASE("self-check: a depth or course that changes on the way is a wrong move
   Torpedo turns(kNoFault);
   turns.go(400).t.course_deg = 10;
   CHECK(mismatch(turns.go_to_range().end(3000), "off its planned course"));
-  Torpedo pattern(kNoFault);  // FAT, LUT and homing torpedoes steer by themselves
-  pattern.plan.runs_straight = false;
-  pattern.go(400).t.course_deg = 90;
-  CHECK(ok(pattern.go_to_range().end(3000)));
+  Torpedo homing(kNoFault);
+  homing.plan.runs_straight = false;
+  homing.go(400).t.course_deg = 90;
+  CHECK(ok(homing.go_to_range().end(3000)));
 }
 
 TEST_CASE("self-check: a planned turn or depth is ok, and one that doesn't come is not") {
@@ -1823,6 +1847,389 @@ TEST_CASE("self-check: a pattern or homing torpedo is held to its course once a 
     CHECK(ok(as_planned.go_to_range().end(3000)));
     t.t.course_deg = t.t.yaw_deg + 90;  // the pattern goes on
     CHECK(mismatch(t.go_to_range().end(3000), "off its planned"));
+  }
+}
+
+// -- FAT and LUT -------------------------------------------------------------
+
+namespace {
+
+// Fired straight ahead. After 800 m a FAT runs to and fro along its first course, each leg
+// further to port. A LUT's legs lie 30 degrees to port of that course, each further ahead.
+Torpedo pattern_torpedo(const tf::Plan& plan, float first_run_m = 800) {
+  const bool lut = plan.type == TorpedoType::Lut1 || plan.type == TorpedoType::Lut2;
+  Torpedo t(plan);
+  t.dt_s = 0.1f;
+  t.t.range_m = 6000;
+  tf::Pattern p;
+  p.first_run_m = first_run_m;
+  p.leg_m = 800;
+  p.radius_m = 105;
+  p.heading_deg = lut ? -60.0f : 90.0f;
+  p.turn_deg = lut ? -90.0f : 90.0f;
+  t.t.pattern = p;
+  return t;
+}
+
+}  // namespace
+
+TEST_CASE("self-check: a FAT or LUT is held to its pattern, from its launch on") {
+  for (const TorpedoType type : {TorpedoType::Fat2, TorpedoType::Lut2}) {
+    CAPTURE(tf::type_name(type));
+    const Torpedo fresh = pattern_torpedo(forced_plan("none", 1, type));
+    Torpedo as_planned = fresh;
+    CHECK(ok(as_planned.go_to_range().end(3000)));
+    CHECK(as_planned.t.pattern->phase != tf::Pattern::Phase::FirstRun);
+
+    Torpedo first_run = fresh;
+    first_run.go(400).t.course_deg += 10;
+    CHECK(mismatch(first_run.go(790).end(3000), "off its planned course"));
+    Torpedo wrong_way = fresh;
+    wrong_way.go(1).t.pattern->heading_deg *= -1;
+    CHECK(ok(wrong_way.go(790).end(3)));
+    CHECK(mismatch(wrong_way.go_to_range().end(3000), "off its planned course"));
+    Torpedo never = fresh;
+    never.go(1).t.pattern->first_run_m = 9000;
+    CHECK(mismatch(never.go_to_range().end(3000), "off its planned course"));
+    Torpedo early = fresh;
+    early.go(1).t.pattern->first_run_m = 300;
+    CHECK(mismatch(early.go_to_range().end(3000), "off its planned course"));
+  }
+}
+
+TEST_CASE("program failure: 4% of FAT and LUT torpedoes from June 1940, and no others") {
+  const struct {
+    TorpedoType type;
+    double pct;
+  } expected[] = {{TorpedoType::Fat1, 4}, {TorpedoType::Fat2, 4}, {TorpedoType::Lut1, 4},
+                  {TorpedoType::Lut2, 4}, {TorpedoType::T1, -1},  {TorpedoType::T2, -1},
+                  {TorpedoType::T3, -1},  {TorpedoType::T4, -1},  {TorpedoType::T5, -1},
+                  {TorpedoType::T7, -1},  {TorpedoType::T11, -1}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    tf::ShotInputs in = shot_of(e.type);
+    in.date = {1940, 6, 1};
+    CHECK(chance_of(order(tf::kDefaultSettings, 1, 1, in), LaunchFault::ProgramFailure) == e.pct);
+    tf::Settings s = tf::kDefaultSettings;
+    s.pattern = 0;
+    CHECK(chance_of(order(s, 1, 1, in), LaunchFault::ProgramFailure) == std::min(e.pct, 0.0));
+    in.date = {1940, 5, 31};
+    CHECK(chance_of(order(tf::kDefaultSettings, 1, 1, in), LaunchFault::ProgramFailure) ==
+          std::min(e.pct, 0.0));
+    CHECK((forced_plan("program_failure", 1, e.type).launch == LaunchFault::ProgramFailure) ==
+          (e.pct > 0));
+  }
+  const tf::ParsedText p = tf::parse_text_file("[Rates]\nprogram_failure_late=11\n");
+  CHECK(p.notes.empty());
+  CHECK(chance_of(tf::order_shot(tf::kDefaultSettings, 1, 1, shot_of(TorpedoType::Lut1), nullptr,
+                                 p.options.rates),
+                  LaunchFault::ProgramFailure) == 11);
+}
+
+TEST_CASE("program failure: a third circle, a third mirror the pattern, a third run straight on") {
+  int circle = 0, mirror = 0, straight = 0;
+  Spread radius, side;
+  for (int shot = 1; shot <= 600; ++shot) {
+    CAPTURE(shot);
+    const TorpedoType type = shot % 2 ? TorpedoType::Fat2 : TorpedoType::Lut2;
+    tf::Plan plan = forced_plan("program_failure", shot, type);
+    Torpedo t = pattern_torpedo(plan);
+    t.dt_s = 0.25f;
+    t.go(850);
+    REQUIRE(t.run.fault_begun);
+    const std::string end = t.go_to_range().end(3000);
+    REQUIRE(ok(end));
+    CHECK(end.find("program failure") == std::string::npos);
+    if (!t.written_to(tf::Field::PatternTurnDeg).empty()) {
+      ++mirror;
+      CHECK(t.run.game_steers);
+      continue;
+    }
+    CHECK_FALSE(t.run.game_steers);
+    const auto turn = t.written_to(tf::Field::TurnRadiusM);
+    if (turn.empty()) {
+      ++straight;
+      CHECK(t.t.yaw_deg == 0);
+      continue;
+    }
+    ++circle;
+    CHECK(turn[0].at.run_m >= 800);
+    CHECK(turn[0].at.run_m < 804);
+    radius.add(turn[0].write.value);
+    side.add(t.t.yaw_deg);
+    CHECK(std::fabs(t.t.yaw_deg) > 360 * 4);
+  }
+  for (const int n : {circle, mirror, straight}) {
+    CHECK(n > 165);
+    CHECK(n < 235);
+  }
+  CHECK(radius.covers(95, 170));
+  CHECK(side.both_sides_alike());
+}
+
+TEST_CASE("program failure, mirrored: its track is the mirror image of the right one") {
+  for (const TorpedoType type : {TorpedoType::Fat1, TorpedoType::Lut1}) {
+    CAPTURE(tf::type_name(type));
+    Torpedo right = pattern_torpedo(forced_plan("none", 1, type));
+    Torpedo mirrored = pattern_torpedo(forced_plan("program_failure:mirror", 1, type));
+    right.plan.drift = mirrored.plan.drift = {};
+    float furthest = 0;
+    while (right.t.run_m < 6000) {
+      right.go(right.t.run_m + 100);
+      mirrored.go(mirrored.t.run_m + 100);
+      CHECK(mirrored.t.yaw_deg == doctest::Approx(-right.t.yaw_deg).epsilon(0.001));
+      CHECK(std::fabs(mirrored.t.at.x + right.t.at.x) < 1);
+      CHECK(std::fabs(mirrored.t.at.z - right.t.at.z) < 1);
+      furthest = std::max(furthest, std::fabs(right.t.at.x));
+    }
+    CHECK(furthest > 600);
+    CHECK(ok(mirrored.end(3)));
+  }
+}
+
+TEST_CASE("program failure, mirrored: about its course, when it was fired at an angle") {
+  Torpedo t = pattern_torpedo(forced_plan("program_failure:mirror", 1, TorpedoType::Fat2));
+  t.t.course_deg = 40;
+  t.t.pattern->heading_deg = 40 + 90;
+  t.go(805);
+  CHECK(t.t.pattern->heading_deg == doctest::Approx(40 - 90));
+  CHECK(t.t.course_deg == doctest::Approx(40));
+  t.go(1230);  // half a leg later it turns to starboard
+  CHECK(t.t.course_deg == doctest::Approx(40 - 180));
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("self-check: a program failure that doesn't come is a mismatch") {
+  for (const char* fault :
+       {"program_failure:circle", "program_failure:mirror", "program_failure:straight"})
+    for (const TorpedoType type : {TorpedoType::Fat2, TorpedoType::Lut2}) {
+      CAPTURE(fault);
+      Torpedo t = pattern_torpedo(forced_plan(fault, 1, type));
+      t.obeys = false;
+      t.run.game_steers = true;
+      while (t.t.run_m < 5000) {
+        t.go(t.t.run_m + 1);
+        t.run.game_steers = true;  // the game's pattern goes on
+      }
+      CHECK(mismatch(t.end(3000), "off its planned"));
+    }
+}
+
+TEST_CASE("program failure: the trace says what the torpedo does, and from where") {
+  const auto story = [](const char* fault, TorpedoType type) {
+    Torpedo t = pattern_torpedo(forced_plan(fault, 1, type));
+    return row_of(t.go(810).rows, "did", "program_failure").detail;
+  };
+  CHECK(story("program_failure:circle", TorpedoType::Fat2).find("circles to ") == 0);
+  CHECK(story("program_failure:mirror", TorpedoType::Fat2).find(
+            "pattern mirrored, to starboard instead of port, from 80") == 0);
+  CHECK(story("program_failure:mirror", TorpedoType::Lut2).find(
+            "pattern mirrored, to port instead of starboard, from 80") == 0);
+  CHECK(story("program_failure:straight", TorpedoType::Lut2).find(
+            "never begins its pattern, runs straight on from 80") == 0);
+}
+
+TEST_CASE("program failure: a pattern that would begin beyond the range can't go wrong") {
+  Torpedo t = pattern_torpedo(forced_plan("program_failure", 1, TorpedoType::Fat2), 9000);
+  CHECK(ok(t.go_to_range().end(3000)));
+  CHECK(t.t.yaw_deg == 0);
+  CHECK(row_of(t.rows, "did", "program_failure").detail ==
+        "no pattern to go wrong: it would begin after 9000 m, and the range is 6000 m");
+}
+
+TEST_CASE("pattern drift: its size for a FAT and a LUT, and none for the others") {
+  Spread fat_deeper, deeper, heading, wider;
+  for (int shot = 1; shot <= 400; ++shot) {
+    const tf::PatternDrift fat =
+        order(tf::kDefaultSettings, 3, shot, shot_of(TorpedoType::Fat1)).drift;
+    fat_deeper.add(fat.deeper_m);
+    REQUIRE(fat.heading_deg == 0);
+    REQUIRE(fat.port_wider == 0);
+    const tf::PatternDrift lut =
+        order(tf::kDefaultSettings, 3, shot, shot_of(TorpedoType::Lut2)).drift;
+    deeper.add(lut.deeper_m);
+    heading.add(lut.heading_deg);
+    wider.add(lut.port_wider);
+  }
+  // A few of them are surface runners, or hunt: those don't go deeper.
+  CHECK(fat_deeper.low == 0);
+  CHECK(fat_deeper.high == doctest::Approx(1.5).epsilon(0.02));
+  CHECK(deeper.high == doctest::Approx(1.5).epsilon(0.02));
+  CHECK(heading.covers(-2.75, 2.75));
+  CHECK(heading.both_sides_alike());
+  CHECK(wider.covers(0, 0.15));
+  Spread none;
+  for (int shot = 1; shot <= 400; ++shot)
+    none.add(forced_plan("none", shot, TorpedoType::Fat2).drift.deeper_m);
+  CHECK(none.covers(0.3, 1.5));
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T2, TorpedoType::T3,
+                                 TorpedoType::T4, TorpedoType::T5, TorpedoType::T7,
+                                 TorpedoType::T11}) {
+    const tf::Plan plan = order(tf::kDefaultSettings, 1, 1, shot_of(type));
+    CHECK(plan.standing.size() == 1);  // the depth error
+    CHECK(plan.drift.deeper_m == 0);
+  }
+}
+
+TEST_CASE("pattern drift follows the pattern group and a rate below 1") {
+  const tf::Forced nothing;
+  const auto plan_at = [&](const tf::Settings& s) {
+    return tf::order_shot(s, 1, 5, shot_of(TorpedoType::Lut1), &nothing);
+  };
+  tf::Settings s = tf::kDefaultSettings;
+  const tf::PatternDrift full = plan_at(s).drift;
+  s.multiplier = 3;
+  CHECK(plan_at(s).drift.deeper_m == full.deeper_m);
+  s.multiplier = 0.1f;
+  CHECK(plan_at(s).drift.deeper_m == doctest::Approx(full.deeper_m / 10));
+  CHECK(plan_at(s).drift.heading_deg == doctest::Approx(full.heading_deg / 10));
+  CHECK(plan_at(s).drift.port_wider == doctest::Approx(full.port_wider / 10));
+  s = tf::kDefaultSettings;
+  s.pattern = 0;
+  const tf::Plan off = plan_at(s);
+  CHECK(off.drift.deeper_m == 0);
+  CHECK(off.drift.heading_deg == 0);
+  CHECK(off.drift.port_wider == 0);
+  const auto rows = tf::order_rows(5, 1, shot_of(TorpedoType::Lut1), off);
+  CHECK(row_of(rows, "standing", "pattern_drift").chance_pct == "off");
+  CHECK(row_of(rows, "standing", "depth_error").chance_pct == "");
+}
+
+TEST_CASE("pattern drift: deeper in the turns only, and back up after each") {
+  for (const TorpedoType type : {TorpedoType::Fat2, TorpedoType::Lut2})
+    for (int shot = 1; shot <= 10; ++shot) {
+      CAPTURE(tf::type_name(type));
+      CAPTURE(shot);
+      Torpedo t = pattern_torpedo(forced_plan("none", shot, type));
+      const float set = 4 + t.plan.depth_error_m, deeper = t.plan.drift.deeper_m;
+      REQUIRE(deeper >= 0.3f);
+      int turning = 0;
+      while (t.t.run_m < 5900) {
+        const bool before = t.t.yaw_deg != t.t.course_deg;
+        t.go(t.t.run_m + 1);
+        if ((t.t.yaw_deg != t.t.course_deg) != before || t.t.run_m < 12) continue;
+        turning += before;
+        CHECK(t.t.set_depth_m == doctest::Approx(before ? set + deeper : set));
+      }
+      CHECK(turning > 800);
+      CHECK(ok(t.end(3)));
+    }
+}
+
+TEST_CASE("pattern drift: a LUT's pattern is off by an angle, and its port loops are wider") {
+  for (int shot = 1; shot <= 10; ++shot) {
+    CAPTURE(shot);
+    Torpedo t = pattern_torpedo(forced_plan("none", shot, TorpedoType::Lut1));
+    const tf::PatternDrift drift = t.plan.drift;
+    int port = 0, starboard = 0;
+    while (t.t.run_m < 5900) {
+      const bool begun = t.t.pattern->in_turn();
+      t.go(t.t.run_m + 1);
+      if (!begun || !t.t.pattern->in_turn()) continue;
+      const float turn = t.t.course_deg - t.t.yaw_deg;
+      if (std::fabs(turn) < 5 || std::fabs(turn) > 170) continue;
+      ++(turn > 0 ? port : starboard);
+      CHECK(t.turn_radius_m ==
+            doctest::Approx(turn > 0 ? 105 * (1 + drift.port_wider) : 105.0f));
+    }
+    CHECK(port > 200);
+    CHECK(starboard > 200);
+    CHECK(t.t.pattern->heading_deg == doctest::Approx(-60 + drift.heading_deg));
+    CHECK(ok(t.end(3)));
+  }
+}
+
+TEST_CASE("pattern drift comes with a mirrored pattern, not with one that never begins") {
+  Torpedo mirrored = pattern_torpedo(forced_plan("program_failure:mirror", 1, TorpedoType::Lut2));
+  const tf::PatternDrift drift = mirrored.plan.drift;
+  CHECK(ok(mirrored.go(5000).end(3)));
+  CHECK(mirrored.t.pattern->heading_deg == doctest::Approx(60 - drift.heading_deg));
+  CHECK(mirrored.written_to(tf::Field::SetDepthM).size() >= 4);
+  for (const char* fault : {"program_failure:straight", "program_failure:circle"}) {
+    Torpedo t = pattern_torpedo(forced_plan(fault, 1, TorpedoType::Lut2));
+    CHECK(ok(t.go(5000).end(3)));
+    CHECK(t.written_to(tf::Field::SetDepthM).empty());
+  }
+}
+
+TEST_CASE("a course fault ends the pattern, in a turn as well, and the torpedo comes back up") {
+  int in_turn = 0;
+  for (int shot = 1; shot <= 40; ++shot)
+    for (const char* fault : {"circular_run", "turns_back", "veers_off"}) {
+      CAPTURE(shot);
+      CAPTURE(fault);
+      Torpedo t = pattern_torpedo(forced_plan(fault, shot, TorpedoType::Fat2), 100);
+      while (t.run.game_steers) t.go(t.t.run_m + 1);
+      in_turn += t.t.pattern->in_turn() && t.t.yaw_deg != t.t.course_deg &&
+                 !t.written_to(tf::Field::SetDepthM).empty();
+      const float course = t.t.course_deg;
+      t.go(5900);
+      CHECK(t.t.course_deg == course);
+      CHECK(t.t.set_depth_m == doctest::Approx(4 + t.plan.depth_error_m));
+      CHECK(ok(t.end(3)));
+    }
+  CHECK(in_turn > 5);
+}
+
+TEST_CASE("surface runners and hunting torpedoes don't go deeper in the turns") {
+  for (const char* fault : {"surface_runner:flat", "surface_runner:leap", "erratic_run:hunt"})
+    for (int shot = 1; shot <= 5; ++shot) {
+      CAPTURE(fault);
+      CAPTURE(shot);
+      Torpedo t = pattern_torpedo(forced_plan(fault, shot, TorpedoType::Fat2));
+      CHECK(t.plan.drift.deeper_m == 0);
+      CHECK(ok(t.go(5900).end(3)));
+      CHECK(t.t.pattern->phase != tf::Pattern::Phase::FirstRun);
+    }
+}
+
+TEST_CASE("pattern drift: the trace gives its size at the order, and says when it shows") {
+  const auto standing = [](const char* fault, TorpedoType type) {
+    const tf::Plan plan = forced_plan(fault, 1, type);
+    return row_of(tf::order_rows(1, 1, shot_of(type), plan), "standing", "pattern_drift").detail;
+  };
+  const tf::PatternDrift lut = forced_plan("none", 1, TorpedoType::Lut2).drift;
+  CHECK(standing("none", TorpedoType::Lut2) ==
+        tf::text("%.1f m deeper in turns (range 0.3 to 1.5), pattern off by %+.1f degrees (range "
+                 "-2.75 to +2.75), port loops %.0f%% wider (range 0 to 15)",
+                 lut.deeper_m, lut.heading_deg, lut.port_wider * 100));
+  CHECK(standing("none", TorpedoType::Fat2) ==
+        tf::text("%.1f m deeper in turns (range 0.3 to 1.5)", lut.deeper_m));
+  CHECK(standing("surface_runner", TorpedoType::Fat2).find("ignored by a surface runner") !=
+        std::string::npos);
+  CHECK(standing("erratic_run:hunt", TorpedoType::Fat2).find("ignored by a hunting torpedo") !=
+        std::string::npos);
+  Torpedo t = pattern_torpedo(forced_plan("none", 1, TorpedoType::Lut2));
+  t.go(5900);
+  int said = 0;
+  for (const tf::TraceRow& r : t.rows) said += r.name == "pattern_drift";
+  CHECK(said == 1);  // not in every turn again
+  CHECK(row_of(t.rows, "did", "pattern_drift").detail.find("first turn, from 80") == 0);
+}
+
+TEST_CASE("an erratic FAT or LUT only hunts, and keeps to its pattern") {
+  for (const TorpedoType type : {TorpedoType::Fat1, TorpedoType::Lut2})
+    for (int shot = 1; shot <= 12; ++shot) {
+      CAPTURE(shot);
+      Torpedo t = pattern_torpedo(forced_plan("erratic_run", shot, type));
+      CHECK(ok(t.go(5900).end(3)));
+      CHECK(t.run.game_steers);
+      CHECK(t.written_to(tf::Field::CourseDeg).empty());
+      CHECK_FALSE(t.written_to(tf::Field::SetDepthM).empty());
+      const auto rows = tf::order_rows(shot, 1, shot_of(type), t.plan);
+      CHECK(row_of(rows, "launch", "erratic_run").detail == "form: hunt");
+    }
+}
+
+TEST_CASE("an erratic FAT or LUT that is forced to snake hunts instead, with a note") {
+  for (const char* form : {"snake", "both"}) {
+    const std::string fault = std::string("erratic_run:") + form;
+    const tf::Plan plan = forced_plan(fault, 1, TorpedoType::Fat2);
+    CHECK(plan.launch == LaunchFault::ErraticRun);
+    CHECK(plan.not_possible == std::vector<std::string>{fault});
+    CHECK(row_of(tf::order_rows(1, 1, shot_of(TorpedoType::Fat2), plan), "launch", "erratic_run")
+              .detail == "form: hunt");
+    CHECK(forced_plan(fault, 1, TorpedoType::T2).not_possible.empty());
   }
 }
 

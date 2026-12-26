@@ -18,6 +18,14 @@ void order_depth_error(const Settings& settings, const ShotInputs& in, Plan& pla
 // At the first step, before the Launch Fault's own.
 void start_depth_error(Moment& m);
 
+// How far a FAT or LUT is off in its pattern. Comes after the Launch Fault, too: a surface
+// runner or one that hunts doesn't go deeper in the turns.
+void order_pattern_drift(const Settings& settings, const ShotInputs& in, Plan& plan);
+// At the first step, before the Launch Fault's own.
+void start_pattern_drift(Moment& m);
+// At every later step, after the Launch Fault's own: that may have ended the pattern.
+void go_on_drifting(Moment& m);
+
 }  // namespace torpedo_faults
 }  // namespace ape
 
