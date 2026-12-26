@@ -119,7 +119,14 @@ namespace ApePatcher.Tests
                 return t;
             }
 
-            public PatchSession Session() { return PatchSession.Open(Dir, Manifest, ApeActTemplate()); }
+            /// <summary>Works on copies, so a game running on this machine is no
+            /// reason to refuse, and must not fail the suite.</summary>
+            public PatchSession Session()
+            {
+                PatchSession session = PatchSession.Open(Dir, Manifest, ApeActTemplate());
+                session.GameRunning = delegate { return false; };
+                return session;
+            }
         }
 
         /// <summary>A game directory holding h.sie's own bytes everywhere APE
