@@ -9,7 +9,7 @@ An already-modified `sh3.exe` binary bundling h.sie's hardcode patches — OneAl
 _Avoid_: "the game", "stock sh3.exe" (stock refers to the unmodified Ubisoft release — a different binary with different code layout)
 
 **.act module**:
-A plain PE32 DLL, loaded by OAE sh3.exe's own custom module loader (a hand-patched `LoadLibrary` call site) rather than the standard Windows PE import table, under the `.act` file extension. Distinct from unrelated `.act` palette/color-table data files that also exist elsewhere in the install (e.g. terrain palettes) — same extension, unrelated format.
+A plain PE32 DLL, under the `.act` file extension. `sh3.exe` itself loads every `*.act` in the game folder with `LoadLibraryA` (not via its PE import table), so no exe patch or hook is needed (ADR-0002). Distinct from unrelated `.act` palette/color-table data files that also exist elsewhere in the install (e.g. terrain palettes) — same extension, unrelated format.
 _Avoid_: "plugin", "act file" (ambiguous with the palette data files)
 
 **crush depth**:

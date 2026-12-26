@@ -75,6 +75,9 @@ doesn't check out, the loop for that mod simply doesn't run, the same way a miss
 
 ## Left open
 
+> **Status note (2026-12-03):** no `LoadLibrary` call site exists or is needed; stock
+> `sh3.exe` loads every `*.act` in the game folder (ADR-0002's 2026-11-25 note). The question below is moot.
+
 Whether `sh3.exe`'s dedicated `LoadLibrary` call site for `ape.act` (ADR-0002) tolerates
 `ape.act` being absent from the game root has not been RE'd or confirmed — h.sie's and
 NSAP's own call sites are fire-and-forget (`DllMain`-only work, no exports, return value

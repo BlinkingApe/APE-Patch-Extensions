@@ -103,7 +103,7 @@ namespace ApePatcher
 
         public bool DepthApplied;
         public double Tier2Depth = 150;
-        public double Leakage1 = 0.35, Leakage2 = 0.6;
+        public double Leakage1 = 0.25, Leakage2 = 0.4;
         public double FloodThreshold = 20;
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;

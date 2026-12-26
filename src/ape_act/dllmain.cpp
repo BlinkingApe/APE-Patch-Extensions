@@ -349,7 +349,6 @@ DWORD WINAPI depth_stress_thread(LPVOID module) {
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
   switch (reason) {
     case DLL_PROCESS_ATTACH: {
-      DisableThreadLibraryCalls(module);
       g_loaded = ds::read_deployed_constants();
       g_verdict = ds::verify(g_loaded);
       const HANDLE thread =

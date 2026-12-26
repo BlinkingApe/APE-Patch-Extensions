@@ -78,12 +78,7 @@ endif()
 set_target_properties(ape_act PROPERTIES
   PREFIX ""            # no "lib" prefix
   OUTPUT_NAME "ape"
-  SUFFIX ".act"        # loaded by OAE sh3.exe's custom .act loader
-)
-
-# --- patcher: standalone tool that inserts the ape.act load call site -----
-add_executable(patcher
-  src/patcher/main.cpp
+  SUFFIX ".act"        # sh3.exe loads every *.act in its folder
 )
 
 # --- Tests ----------------------------------------------------------------
