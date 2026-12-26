@@ -32,6 +32,7 @@
 #include "mods/torpedo_faults/shot_table.hpp"
 #include "mods/torpedo_faults/text_file.hpp"
 #include "mods/torpedo_faults/trace.hpp"
+#include "mods/torpedo_faults/tube_blocks.hpp"
 
 namespace ape {
 namespace torpedo_faults {
@@ -109,6 +110,7 @@ constexpr Address kBoatObject = 0x2C;        // in the boat
 constexpr Address kYear = 0x82C;             // in the world; 16-bit, like the next two
 constexpr Address kMonth = 0x82E;
 constexpr Address kDay = 0x832;
+constexpr Address kHour = 0x834;             // 16-bit, like the minute and second after it
 constexpr Address kWind = 0x3D0;             // m/s
 constexpr Address kScene = 0xC4;
 constexpr Address kSceneOrigin = 0x2240;     // in the scene; it has a position as well
@@ -152,6 +154,12 @@ constexpr FieldUse kFieldUses[] = {
      "83 C1 04 8D 9B 00 00 00 00 D8 11 DF E0 F6 C4 41 7B 0D 46 83 C1 08 83 FE 04"},
     {"the pistol's dud chances", "8B 4C 24 10 D8 5C F1 08"},
 };
+// sh3sim.act doesn't use the world's hour, minute and second; sh3.exe copies all three.
+constexpr FieldUse kClockUse = {
+    "the game's clock",
+    "66 8B 82 34 08 00 00 66 89 41 2C 8B 15 ?? ?? ?? ?? 8B 82 D8 00 00 00 "
+    "66 8B 90 36 08 00 00 66 89 51 2E A1 ?? ?? ?? ?? 8B 90 D8 00 00 00 "
+    "66 8B 82 38 08 00 00 66 89 41 30"};
 
 // What the fire function's owner leads to.
 constexpr Address kTubeSystem = 0x494;
@@ -164,6 +172,8 @@ constexpr Address kBoat = 0x84;
 struct State {
   Session session;
   ShotTable shots;
+  Salvos salvos;
+  TubeBlocks blocks;
   Address sim = 0;                  // where sh3sim.act is
   std::uint8_t hsie_original = 0;   // h.sie's switch as APE found it
   std::FILE* table = nullptr;       // both null = the trace is off
@@ -204,6 +214,13 @@ void trace_end(Shot& shot, const std::vector<TraceRow>& rows) {
   if (!tracing()) return;
   trace_events(shot, rows);
   write(g_state->report, report_block(shot, g_state->session.settings));
+}
+
+// About no shot in particular.
+void trace_note(const TraceRow& row) {
+  if (!tracing()) return;
+  write_rows({row});
+  write(g_state->report, report_note(row));
 }
 
 // -- Reading memory ----------------------------------------------------------
@@ -268,7 +285,7 @@ constexpr Address kSalvoShotsFired = 0x3C;
 bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
   Address system, tubes, boat, boat_object, world, player_object, realism, pistol, scene, origin;
   std::int32_t type, dud_torpedoes;
-  std::int16_t year, month, day;
+  std::int16_t year, month, day, clock[3];
   float wind, origin_z, boat_z;
   if (!read(call.owner + kTubeSystem, system) || !read(system + kTubes, tubes) ||
       !read(tubes + static_cast<Address>(call.tube) * kTubeSize, torpedo) ||
@@ -276,7 +293,7 @@ bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
       !read(torpedo + kWorld, world) || !read(world + kPlayerObject, player_object) ||
       !read(torpedo + kRealism, realism) || !read(realism + kDudTorpedoes, dud_torpedoes) ||
       !read(torpedo + kType, type) || !read(world + kYear, year) ||
-      !read(world + kMonth, month) || !read(world + kDay, day) ||
+      !read(world + kMonth, month) || !read(world + kDay, day) || !read(world + kHour, clock) ||
       !read(world + kWind, wind) || !read(world + kScene, scene) ||
       !read(scene + kSceneOrigin, origin) || !read(origin + kSceneZ, origin_z) ||
       !read(player_object + kSceneZ, boat_z))
@@ -289,13 +306,19 @@ bool read_order(const FireCall& call, Address& torpedo, ShotInputs& in) {
   std::uint8_t magnetic = 0;
   in.magnetic = read(torpedo + kPistol, pistol) && read(pistol + kMagnetic, magnetic) && magnetic;
   in.date = {year, month, day};
+  in.time_of_day_s = (clock[0] * 60 + clock[1]) * 60 + clock[2];
   in.wind_ms = wind;
   in.latitude_deg = (origin_z + boat_z) * kMetresPerUnit / kMetresPerDegree;
   in.dud_torpedoes_on = dud_torpedoes != 0;
   return true;
 }
 
-void __cdecl before_fire(const FireCall* call) {
+// The answers of the fire function that matter here.
+constexpr int kFired = 0;
+constexpr int kRefusedSilently = 1;  // no message, and a salvo goes on
+
+// Returns kFired to let the game fire, or the answer to give in its place.
+int __cdecl before_fire(const FireCall* call) {
   State& s = *g_state;
   s.ordered = nullptr;
   try {
@@ -304,27 +327,43 @@ void __cdecl before_fire(const FireCall* call) {
     const std::int32_t mode = game_mode();
     // h.sie reads it as soon as the original fire function starts.
     set_hsie_switch(hsie_switch(mode, s.hsie_original));
-    if (mode != kSinglePlayer || !read_order(*call, torpedo, in)) return;
+    if (mode != kSinglePlayer || !read_order(*call, torpedo, in)) return kFired;
+    void* const key = reinterpret_cast<void*>(torpedo);
+    const std::int64_t now_s = game_seconds(in);
+    if (const int left_s = s.blocks.left_s(key, now_s)) {
+      trace_note(blocked_row(in.tube, left_s));
+      return kRefusedSilently;
+    }
 
     std::int32_t fired_before = 0;
     const bool salvo = call->return_address == kSalvoFireCall + kCallLength;
     if (salvo) read(reinterpret_cast<Address>(call) + kSalvoShotsFired, fired_before);
 
-    Shot& shot = s.shots.start(reinterpret_cast<const void*>(torpedo), fired_before == 0);
+    Shot& shot = s.shots.start(key, s.salvos.begins(salvo, fired_before, in.tube, now_s));
     s.ordered = shot.torpedo;
     shot.in = in;
     const TextOptions& options = s.session.options;
     shot.plan = order_shot(s.session.settings, s.session.seed, shot.number, in,
                            options.forced(shot.number), options.rates);
     trace_order(shot);
+    if (shot.plan.blocked_s > 0) {
+      s.ordered = nullptr;
+      s.salvos.refused();
+      s.blocks.start(key, now_s, shot.plan.blocked_s);
+      trace_end(shot, {launch_failure_row(shot.number, shot.plan.blocked_s)});
+      s.shots.drop(key);
+      return kRefusedSilently;
+    }
   } catch (...) {
     // Out of memory: the shot goes ahead as the game has it.
   }
+  return kFired;
 }
 
 void __cdecl after_fire(int answer) {
   State& s = *g_state;
-  if (!s.ordered || answer == 0) return;
+  if (!s.ordered || answer == kFired) return;
+  s.salvos.refused();
   try {
     if (Shot* const shot = s.shots.find(s.ordered))
       trace_end(*shot, {refused_row(shot->number, answer)});
@@ -353,6 +392,8 @@ __declspec(naked) void fire_wrapper() {
     call before_fire
     fxrstor [esi]
     mov esp, ebp
+    test eax, eax
+    jnz refused
     popad
     popfd
 
@@ -371,6 +412,12 @@ __declspec(naked) void fire_wrapper() {
     cld
     call after_fire
     add esp, 4
+    popad
+    popfd
+    ret 28
+
+  refused:                       // the original isn't called: eax is the answer
+    mov [ebp + 28], eax          // where popad takes it from
     popad
     popfd
     ret 28
@@ -462,6 +509,7 @@ float nearest_ship_m(void* torpedo) {
 }
 
 void on_destroyed(void* torpedo) {
+  g_state->blocks.drop(torpedo);
   Shot* const shot = g_state->shots.find(torpedo);
   if (!shot) return;
   try {
@@ -572,6 +620,9 @@ std::vector<std::string> check_sites(Address sim, Address sim_size, std::vector<
     if (!find_in_code(reinterpret_cast<HMODULE>(sim), use.pattern, &why))
       wrong.push_back(text("sh3sim.act's code for %s: %s", use.fields, why));
   }
+  const char* why = nullptr;
+  if (!find_in_code(GetModuleHandleW(nullptr), kClockUse.pattern, &why))
+    wrong.push_back(text("sh3.exe's code for %s: %s", kClockUse.fields, why));
   return wrong;
 }
 

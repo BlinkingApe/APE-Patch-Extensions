@@ -81,6 +81,8 @@ extern const LaunchFaultRule kErraticRun;
 extern const LaunchFaultRule kSurfaceRunner;
 extern const LaunchFaultRule kTooDeep;
 extern const LaunchFaultRule kDeadTorpedo;
+extern const LaunchFaultRule kLaunchFailure;
+extern const LaunchFaultRule kStopsEarly;
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };

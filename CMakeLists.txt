@@ -54,7 +54,9 @@ add_library(torpedo_faults_core STATIC
   src/mods/torpedo_faults/launch_faults/circular_run.cpp
   src/mods/torpedo_faults/launch_faults/dead_torpedo.cpp
   src/mods/torpedo_faults/launch_faults/erratic_run.cpp
+  src/mods/torpedo_faults/launch_faults/launch_failure.cpp
   src/mods/torpedo_faults/launch_faults/movements.cpp
+  src/mods/torpedo_faults/launch_faults/stops_early.cpp
   src/mods/torpedo_faults/launch_faults/surface_runner.cpp
   src/mods/torpedo_faults/launch_faults/too_deep.cpp
   src/mods/torpedo_faults/launch_faults/turns.cpp
