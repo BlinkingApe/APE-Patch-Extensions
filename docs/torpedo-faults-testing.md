@@ -206,6 +206,24 @@ gets a note, between the blocks and with 0 as its shot in the table:
 --- blocked: tube 1: order refused, this torpedo can't be fired for another 95 s of game time
 ```
 
+### Torpedoes from a save
+
+A torpedo that was in the water when the player saved gets no shot number, no new roll and
+no check. The trace has a note instead (in the table a `note` row, `loaded_torpedo`, with 0
+as its shot):
+
+```
+--- loaded_torpedo: T II from a save, run 253.0 m, depth 3.2 m, 30.0 kn: the game's own failures are off, no new roll
+```
+
+- A run of 0.0 m means that it was saved after the order, but before it left its tube.
+- What the save itself keeps goes on: a circling torpedo keeps circling. A fault that hadn't
+  begun is gone.
+- The game gives such a torpedo a new magnetic pistol, and a FAT or LUT its standard pattern,
+  whatever the player had set. It does that without APE, too.
+- A torpedo that was still in its tube is fired as usual afterwards, with a roll.
+- Shot numbers start at 1 with each start of the game, not with each loaded save.
+
 ### `check: ok` and `MISMATCH`
 
 Each shot checks itself: did the torpedo do what was planned, and nothing else? It compares
