@@ -52,7 +52,17 @@ one repeats for all later shots.
   unknown name gives that shot no fault, and `ape_act.log` says so.
 - A shot the game itself refuses still uses up its entry.
 
-Faults so far: `dead_torpedo`, `dud`. Neither has several forms.
+Faults so far, with their forms:
+
+| Fault | Forms |
+|---|---|
+| `circular_run` | `at_once` (after 10 m), `later` (after 50 to 500 m) |
+| `turns_back`, `veers_off` | |
+| `erratic_run` | `hunt` (in depth), `snake` (from side to side), `both` |
+| `dead_torpedo` | |
+| `dud` | |
+
+Which side, how far and from where is always rolled, so it depends on the seed and the shot.
 
 ### `[Rates]`
 
@@ -61,8 +71,15 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 
 | Key | Built in | Applies to |
 |---|---|---|
-| `dead_torpedo_early` | 3 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
-| `dead_torpedo_late` | 3 | The same from 1 June 1940, and the T VII |
+| `circular_run_early` | 1.5 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
+| `circular_run_late` | 1.5 | The same from 1 June 1940, and the T VII |
+| `turns_back_early`, `_late` | 0.75 *est.* | As above |
+| `veers_off_early`, `_late` | 0.75 *est.* | As above |
+| `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I up to 31 May 1940 |
+| `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II up to 31 May 1940 |
+| `erratic_run_late` | 2 *est.* | All of these from 1 June 1940, and the T VII |
+| `dead_torpedo_early` | 3 | As for `circular_run_early` |
+| `dead_torpedo_late` | 3 | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
 | `dead_torpedo_t4` | 0.9 | T IV |
 | `dud_early_below_10` | 100 | Duds up to 31 May 1940, hitting at less than 10 degrees. 90 degrees is a square hit |
@@ -126,7 +143,7 @@ trace files and `ape_act.log`. Typical ones:
 | `... m deep after ..., 4.0 m was planned` | The wrong depth. At 25 m it is h.sie's own failure, which should be off |
 | `exploded early with no ship near` | The game's own early explosion, which should be off. The coast and the sea bed can also cause it |
 | `hit and didn't explode, but no dud was planned` | The game's own Dud, which should be off |
-| `off its planned course`, `still running after`, `stopped after` | A fault that didn't work, or that nobody planned |
+| `off its planned course`, `off its planned circle`, `but swings of ... were planned`, `still running after`, `stopped after` | A fault that didn't work, or that nobody planned |
 
 The check doesn't see everything:
 

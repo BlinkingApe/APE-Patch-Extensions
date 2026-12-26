@@ -1,0 +1,45 @@
+#ifndef APE_MODS_TORPEDO_FAULTS_MOVEMENTS_HPP
+#define APE_MODS_TORPEDO_FAULTS_MOVEMENTS_HPP
+
+// The wrong movements that several faults share. Private to the rules.
+//
+// Each writes to the torpedo and tells the self-check what to expect. The caller
+// decides when, and writes the trace row.
+//
+// The game's own steering still runs afterwards: a pattern or homing torpedo may set
+// its course again. So the self-check watches the course of a straight runner only.
+
+#include <string>
+
+#include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
+
+namespace ape {
+namespace torpedo_faults {
+
+// Rolled for this shot, evenly spread from `low` to `high`.
+float rolled_between(const Plan& plan, const char* purpose, float low, float high);
+// 1 = port, -1 = starboard, as often as each other.
+int rolled_side(const Plan& plan, const char* purpose);
+const char* side_name(int side);  // "port"
+
+// Circles from here to the end of its range.
+void circle(Moment& m, int side, float radius_m);
+// Turns by this much from the course it is steering, port being positive, and runs on.
+void turn_by(Moment& m, float degrees);
+
+// Swings this far either side of the depth it is set to, or of a deeper one if it
+// would come within half a metre of the surface. Begin once; then go on every step.
+void begin_hunting(Moment& m, float swing_m);
+void go_on_hunting(Moment& m);
+// Swings this far either side of the course it is steering, first to `side`.
+void begin_snaking(Moment& m, int side, float swing_deg, float leg_s);
+void go_on_snaking(Moment& m);
+
+// The radii of every fault that circles.
+constexpr float kCircleMinM = 95;
+constexpr float kCircleMaxM = 170;
+
+}  // namespace torpedo_faults
+}  // namespace ape
+
+#endif  // APE_MODS_TORPEDO_FAULTS_MOVEMENTS_HPP

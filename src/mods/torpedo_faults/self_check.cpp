@@ -39,20 +39,54 @@ bool strays(SelfCheck::Slack& slack, const std::optional<float>& target, float o
   return off > slack.left + tolerance;
 }
 
-float turn_between(float a, float b) { return std::fabs(std::remainder(a - b, 360.0f)); }
+// How far a circling torpedo should have turned by now, in degrees.
+float planned_turn(const Circle& c, const TorpedoState& now) {
+  constexpr float kDegreesPerRadian = 57.2957795f;
+  return (now.run_m - c.from_run_m) / c.radius_m * kDegreesPerRadian;
+}
+// How far it has turned, less that.
+float off_circle(const Circle& c, const TorpedoState& now) {
+  return c.side * (now.yaw_deg - c.from_yaw_deg) - planned_turn(c, now);
+}
+// It may come round a little faster or slower than planned.
+bool leaves(const Circle& c, const TorpedoState& now) {
+  return std::fabs(off_circle(c, now)) > 20 + 0.1f * planned_turn(c, now);
+}
+
+// Whether a torpedo that should keep swinging about its depth has stopped doing so. It
+// counts from when it first gets near that depth.
+bool stopped_hunting(SelfCheck& c, const TorpedoState& now) {
+  const float swing = c.expected.depth_swing_m;
+  if (!swing || !c.expected.depth_m) return false;
+  constexpr float kLongestSwing = 400;  // metres of run; real ones take half that
+  const float off = now.depth_m - *c.expected.depth_m;
+  const int side = off > swing / 2 ? 1 : off < -swing / 2 ? -1 : c.swung_to;
+  if (side != c.swung_to || !c.swung_at_m || std::fabs(off) > swing + kDepthTolerance) {
+    c.swung_to = side;
+    c.swung_at_m = now.run_m;
+  }
+  return now.run_m > c.swung_at_m + kLongestSwing;
+}
 
 // Whether it has strayed from its depth or course, `ran` metres after the last look:
 // what is wrong, or empty.
 std::string stray(SelfCheck& c, const TorpedoState& now, float ran) {
   const Expected& e = c.expected;
   const float deep = e.depth_m ? std::fabs(now.depth_m - *e.depth_m) : 0;
-  const float turned = e.course_deg ? turn_between(now.yaw_deg, *e.course_deg) : 0;
-  const bool depth = strays(c.depth, e.depth_m, deep, ran, kDepthTolerance, depth_change);
+  const float turned = e.course_deg ? std::fabs(now.yaw_deg - *e.course_deg) : 0;
+  const bool depth = strays(c.depth, e.depth_m, deep, ran, kDepthTolerance + e.depth_swing_m,
+                            depth_change);
   const bool course = strays(c.course, e.course_deg, turned, ran, kCourseTolerance, course_change);
   if (depth)
     return text("%.1f m deep after %.0f m, %.1f m was planned", now.depth_m, now.run_m,
                 *e.depth_m);
+  if (stopped_hunting(c, now))
+    return text("still about %.1f m deep after %.0f m, but swings of %.1f m were planned",
+                now.depth_m, now.run_m, e.depth_swing_m);
   if (course) return text("%.0f degrees off its planned course after %.0f m", turned, now.run_m);
+  if (e.circle && leaves(*e.circle, now))
+    return text("%.0f degrees off its planned circle after %.0f m", off_circle(*e.circle, now),
+                now.run_m);
   return "";
 }
 

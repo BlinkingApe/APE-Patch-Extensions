@@ -17,12 +17,21 @@ struct RunState;
 struct TorpedoState;
 struct Ending;
 
+// Turning without end.
+struct Circle {
+  int side;  // 1 = port, -1 = starboard
+  float radius_m;
+  float from_run_m, from_yaw_deg;  // where it began
+};
+
 // What the torpedo should be doing now. The first step fills it in for a torpedo
 // without a fault, and a fault changes it in the same step as it writes to the
 // torpedo. A new depth or course may take the time the torpedo needs to get there.
 struct Expected {
   std::optional<float> depth_m;     // empty = not checked
-  std::optional<float> course_deg;  // the same
+  float depth_swing_m = 0;          // it keeps swinging this far either side of that
+  std::optional<float> course_deg;  // empty = not checked
+  std::optional<Circle> circle;     // instead of a course
   float range_m = 0;                // it stops there
   bool explodes = false;            // by itself, with no ship near
 };
@@ -38,6 +47,8 @@ struct SelfCheck {
     float left = 0;
   };
   Slack depth, course;
+  int swung_to = 0;  // the last side of its depth a hunting torpedo was on: 1 = deeper
+  float swung_at_m = 0;
   float stopped_at_m = 0;
 };
 

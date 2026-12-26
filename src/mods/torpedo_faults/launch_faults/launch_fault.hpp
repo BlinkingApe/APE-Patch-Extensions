@@ -9,6 +9,7 @@
 //      CMakeLists.txt;
 //   3. its name in the enum LaunchFault (rules.hpp), and its rule below and in
 //      kLaunchFaults (rules.cpp).
+// Circling, turning, hunting and snaking are in movements.hpp, for any fault.
 // The roll, the text file, ForceFaults, both trace files and the self-check then
 // know it. The fault's own part of the self-check is what it sets in Expected.
 
@@ -63,11 +64,16 @@ struct LaunchFaultRule {
   Forms forms;
 };
 
+extern const LaunchFaultRule kCircularRun;
+extern const LaunchFaultRule kTurnsBack;
+extern const LaunchFaultRule kVeersOff;
+extern const LaunchFaultRule kErraticRun;
 extern const LaunchFaultRule kDeadTorpedo;
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
+bool is_g7a(TorpedoType type);  // T I, FAT I, LUT I
 
 }  // namespace torpedo_faults
 }  // namespace ape

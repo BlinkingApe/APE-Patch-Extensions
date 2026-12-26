@@ -338,12 +338,13 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
             turns_back        0.75%    1.50 -  2.25
             ... (every other Launch Fault)
   Rolls     dud: rolled 8.90 -> fails if it hits below 50 degrees (below 10: 100.00%, 21: 75.00%, ...)
-    14.0 s  circular_run: to port, radius 160 m
+    14.0 s  circular_run: to port, radius 160 m, from 317 m of run
     71.3 s  dud: run 1100.0 m, depth 5.5 m, 0.0 kn
   RESULT    circular run, then dud: sank: run 1110.2 m, depth 300.0 m, 0.0 kn [check: ok]
 ```
 
 - **[agent]** The Dud's roll stands under *Rolls*, with the angle below which this torpedo fails. Reason: the roll is made at the order, and the game doesn't tell the module the angle of a hit.
+- **[agent]** A course fault or an erratic run also says at what run it started. Reason: a tester can then compare it with the planned distances.
 - Both start with the version, all settings and the seed used.
 - Faults that can't apply to the type are left out. Those in a switched-off group are listed as "off".
 - **Self-check**: each shot ends with `ok` or `MISMATCH` and why, comparing the plan with the torpedo's real movement and ending. Also a mismatch: stock or h.sie failing a torpedo, seen as an unplanned 25 m depth or an unplanned early explosion. **[agent]** An explosion is early when no ship's hull is within 40 m; the game doesn't say why a torpedo exploded. The courses of FAT, LUT and homing torpedoes aren't checked while they steer by themselves.

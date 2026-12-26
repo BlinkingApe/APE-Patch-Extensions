@@ -37,7 +37,7 @@ enum class TorpedoType : int {
 const char* type_name(TorpedoType type);  // as the player knows it: "T II"
 
 // Launch Faults: settled when the shot is ordered, at most one per torpedo.
-enum class LaunchFault { None, DeadTorpedo };
+enum class LaunchFault { None, CircularRun, TurnsBack, VeersOff, ErraticRun, DeadTorpedo };
 
 // The name used in the trace and the text file; "none" for None.
 const char* name_of(LaunchFault fault);
@@ -175,6 +175,9 @@ enum class Field {
   // The game's own failure: the magnetic pistol's sensitivity to waves.
   StockWaveSensitivity,
   RangeM,
+  SetDepthM,
+  CourseDeg,    // the game turns there from the yaw as it is, without going the short way
+  TurnRadiusM,  // the torpedo's speed settles the turn rate this takes
 };
 
 // How the game's pistol holds its dud chances. On contact it takes the first pair
@@ -192,6 +195,17 @@ struct Write {
   float value;
 };
 
+// Swinging up and down about a depth, and from side to side about a course.
+struct Hunt {
+  float centre_m = 0, swing_m = 0;
+  int to = 0;  // 1 = going down, -1 = up; 0 = it doesn't hunt
+};
+struct Snake {
+  float course_deg = 0, swing_deg = 0, leg_s = 0;
+  int to = 0;  // 1 = to port of the course, -1 = to starboard; 0 = it doesn't snake
+  double until_s = 0;
+};
+
 // What a shot's torpedo has done so far.
 struct RunState {
   bool launched = false;
@@ -200,6 +214,9 @@ struct RunState {
   bool hit_armed = false;  // and its pistol was armed then
   bool dud = false;
   double t_s = 0;
+  bool fault_begun = false;  // the launch fault, if it waits for a point in the run
+  Hunt hunt;
+  Snake snake;
   TorpedoState last;
   SelfCheck check;
 };
