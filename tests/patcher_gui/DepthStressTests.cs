@@ -125,8 +125,8 @@ namespace ApePatcher.Tests
         public static void Test_AFreshStateHoldsTheLeakageDefaults()
         {
             PatchState d = new PatchState();
-            Check.Equal(0.35, d.Leakage1, "0.35 %/min (owner, 2026-11-25)");
-            Check.Equal(0.6, d.Leakage2, "0.6 %/min (owner, 2026-11-25)");
+            Check.Equal(0.25, d.Leakage1, "0.25 %/min (owner, 2026-12-06)");
+            Check.Equal(0.4, d.Leakage2, "0.4 %/min (owner, 2026-12-06)");
         }
 
         public static void Test_AFreshStateHoldsTheMotorFloodingDefaults()
@@ -141,8 +141,8 @@ namespace ApePatcher.Tests
             PatchSession session = Fixtures.Stock(true).Session();
             PatchState d = session.Current;
             Check.Equal(150.0, d.Tier2Depth, "150 m");
-            Check.Equal(0.35, d.Leakage1, "0.35 %/min (owner, 2026-11-25)");
-            Check.Equal(0.6, d.Leakage2, "0.6 %/min (owner, 2026-11-25)");
+            Check.Equal(0.25, d.Leakage1, "0.25 %/min (owner, 2026-12-06)");
+            Check.Equal(0.4, d.Leakage2, "0.4 %/min (owner, 2026-12-06)");
             Check.Equal(20.0, d.FloodThreshold, "20 % flood (Stoss)");
             Check.Equal(10.0, d.MotorDamage, "10 %/game-s (ticket 31)");
             Check.Equal(1.25, d.HullMult1, "x1.25");
