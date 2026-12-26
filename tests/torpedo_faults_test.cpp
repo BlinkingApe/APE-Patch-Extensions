@@ -8,7 +8,9 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "mods/torpedo_faults/hsie_fix.hpp"
@@ -194,8 +196,9 @@ TEST_CASE("the launch faults lie in the order of the PRD's table") {
                                   LaunchFault::Premature, LaunchFault::DeadTorpedo,
                                   LaunchFault::LaunchFailure}));
   CHECK((faults(TorpedoType::T5) ==
-         std::vector<LaunchFault>{LaunchFault::SurfaceRunner, LaunchFault::Premature,
-                                  LaunchFault::DeadTorpedo, LaunchFault::LaunchFailure}));
+         std::vector<LaunchFault>{LaunchFault::HomingFailure, LaunchFault::SurfaceRunner,
+                                  LaunchFault::Premature, LaunchFault::DeadTorpedo,
+                                  LaunchFault::LaunchFailure}));
   REQUIRE(faults(TorpedoType::T7).size() == 9);
   CHECK(faults(TorpedoType::T7).back() == LaunchFault::StopsEarly);
 }
@@ -1197,6 +1200,11 @@ struct Torpedo {
   float turn_radius_m = 95;
   float dt_s = 0.05f;  // a longer one makes a long run cheap to test
   bool obeys = true;  // false: what a fault asks for doesn't reach it
+  // From 400 m on the game's own homing sets this course at every step, as long as the
+  // rules let it steer.
+  std::optional<float> game_homes_to_deg;
+  // Where the player's boat is; it starts at 0, 0, heading north.
+  std::optional<tf::Point> boat = tf::Point{0, 0};
   // What the rules have written since the first step, with the state it was in then.
   struct Written {
     tf::Write write;
@@ -1224,6 +1232,7 @@ struct Torpedo {
     const tf::TorpedoState before = t;
     const bool first = !run.launched;
     const double t_s = run.t_s;
+    t.own_boat = boat;
     const tf::StepResult r = tf::step(1, plan, run, t, dt_s);
     rows.insert(rows.end(), r.rows.begin(), r.rows.end());
     for (const tf::Write& w : r.writes) {
@@ -1237,6 +1246,7 @@ struct Torpedo {
       if (w.field == tf::Field::TurnRadiusM) turn_radius_m = w.value;
       if (w.field == tf::Field::ExplodeNow) exploded = true;
     }
+    if (game_homes_to_deg && t.run_m > 400 && run.game_steers) t.course_deg = *game_homes_to_deg;
   }
   std::vector<Written> written_to(tf::Field field) const {
     std::vector<Written> out;
@@ -1288,6 +1298,8 @@ struct Torpedo {
     const float turn = t.course_deg - t.yaw_deg;
     const float most = step_m / turn_radius_m * 57.29578f;
     if (t.run_m > 10) t.yaw_deg += turn > most ? most : turn < -most ? -most : turn;
+    t.at.x -= step_m * std::sin(t.yaw_deg / 57.29578f);  // port is positive
+    t.at.z += step_m * std::cos(t.yaw_deg / 57.29578f);
   }
 };
 
@@ -1798,10 +1810,255 @@ TEST_CASE("course faults: the trace says what the torpedo does, and from where")
   CHECK(starboard);
 }
 
-TEST_CASE("self-check: a pattern or homing torpedo with a course fault isn't held to its course") {
-  Torpedo t(forced_plan("turns_back", 1, TorpedoType::Fat2));
-  t.go(1550).t.course_deg += 90;  // the pattern goes on
+TEST_CASE("self-check: a pattern or homing torpedo is held to its course once a fault steers it") {
+  Torpedo by_itself(forced_plan("none", 1, TorpedoType::T5));
+  by_itself.go(500).t.course_deg += 90;  // it has heard a ship
+  CHECK(ok(by_itself.go_to_range().end(3000)));
+  for (const char* fault : {"turns_back", "circular_run"}) {
+    CAPTURE(fault);
+    Torpedo t(forced_plan(fault, 1, TorpedoType::Fat2));
+    t.go(1550);
+    Torpedo as_planned = t;
+    CHECK(ok(as_planned.go_to_range().end(3000)));
+    t.t.course_deg = t.t.yaw_deg + 90;  // the pattern goes on
+    CHECK(mismatch(t.go_to_range().end(3000), "off its planned"));
+  }
+}
+
+// -- homing failures ---------------------------------------------------------
+
+TEST_CASE("homing failure: 5% of homing torpedoes, and no others") {
+  const struct {
+    TorpedoType type;
+    double pct;
+  } expected[] = {{TorpedoType::T4, 5},  {TorpedoType::T5, 5},    {TorpedoType::T11, 5},
+                  {TorpedoType::T1, -1}, {TorpedoType::T2, -1},   {TorpedoType::T3, -1},
+                  {TorpedoType::T7, -1}, {TorpedoType::Fat1, -1}, {TorpedoType::Fat2, -1},
+                  {TorpedoType::Lut1, -1}, {TorpedoType::Lut2, -1}};
+  for (const auto& e : expected) {
+    CAPTURE(tf::type_name(e.type));
+    const tf::Plan plan = order(tf::kDefaultSettings, 1, 1, shot_of(e.type));
+    CHECK(chance_of(plan, LaunchFault::HomingFailure) == e.pct);
+  }
+  tf::Settings s = tf::kDefaultSettings;
+  s.course = 0;
+  CHECK(chance_of(order(s, 1, 1, shot_of(TorpedoType::T5)), LaunchFault::HomingFailure) == 0);
+}
+
+TEST_CASE("homing torpedoes: every fault from their own columns, 11.4% together, 13.4% for a T V") {
+  for (const TorpedoType type : {TorpedoType::T4, TorpedoType::T5, TorpedoType::T11}) {
+    CAPTURE(tf::type_name(type));
+    // Winter, far north, rough and shallow: none of that counts for them.
+    tf::ShotInputs in = shot_of(type);
+    in.date = {1944, 1, 15};
+    in.latitude_deg = 70;
+    in.wind_ms = 15;
+    in.set_depth_m = 2;
+    const tf::Plan plan = order(tf::kDefaultSettings, 1, 1, in);
+    CHECK(chance_of(plan, LaunchFault::SurfaceRunner) == doctest::Approx(0.3));
+    CHECK(chance_of(plan, LaunchFault::DeadTorpedo) == doctest::Approx(0.9));
+    CHECK(chance_of(plan, LaunchFault::LaunchFailure) == doctest::Approx(5.2));
+    double all = 0;
+    for (const tf::LaunchChance& c : plan.chances) all += c.pct;
+    CHECK(all == doctest::Approx(type == TorpedoType::T4 ? 11.4 : 13.4));
+  }
+}
+
+TEST_CASE("homing failure: half run at the wrong depth; a sixth each circle, veer or come back") {
+  int depth = 0, circles = 0, veers = 0, own_boat = 0;
+  for (int shot = 1; shot <= 600; ++shot) {
+    const tf::Plan plan = forced_plan("homing_failure", shot, TorpedoType::T5);
+    const auto is = [&](const char* form) {
+      return plan.form == forced_plan(std::string("homing_failure:") + form, shot,
+                                      TorpedoType::T5).form;
+    };
+    depth += is("depth");
+    circles += is("circle");
+    veers += is("veer");
+    own_boat += is("own_boat");
+  }
+  CHECK(depth + circles + veers + own_boat == 600);
+  CHECK(depth > 260);
+  CHECK(depth < 340);
+  for (const int n : {circles, veers, own_boat}) {
+    CHECK(n > 70);
+    CHECK(n < 130);
+  }
+}
+
+TEST_CASE("homing failure, depth: 2 to 4 m off, up or down, and the torpedo still homes") {
+  Spread off, side;
+  for (int shot = 1; shot <= 200; ++shot) {
+    CAPTURE(shot);
+    const tf::Plan plan = forced_plan("homing_failure:depth", shot, TorpedoType::T5);
+    Torpedo t(plan, 12);
+    t.game_homes_to_deg = 70.0f;
+    t.dt_s = 0.25f;
+    const std::string end = t.go_to_range().end(3000);
+    const double by = t.t.set_depth_m - 12 - plan.depth_error_m;
+    off.add(std::fabs(by));
+    side.add(by);
+    CHECK(t.t.yaw_deg == doctest::Approx(70));
+    CHECK(ok(end));
+  }
+  CHECK(off.covers(2, 4));
+  CHECK(side.both_sides_alike());
+  Torpedo stays(forced_plan("homing_failure:depth", 1, TorpedoType::T5), 12);
+  stays.stuck_at_m = 12;
+  CHECK(mismatch(stays.go_to_range().end(3000), "was planned"));
+}
+
+TEST_CASE("homing failure, depth: always down if up would rise above 1 m") {
+  int up = 0;
+  for (int shot = 1; shot <= 200; ++shot) {
+    CAPTURE(shot);
+    tf::Plan plan = forced_plan("homing_failure:depth", shot, TorpedoType::T4);
+    plan.depth_error_m = 0;
+    Torpedo t(plan, 2.5f);  // no room for the least, 2 m
+    t.go(10);
+    CHECK(t.t.set_depth_m >= 4.5f);
+    CHECK(t.t.set_depth_m <= 6.5f);
+    Torpedo with_some_room(plan, 4);
+    with_some_room.go(10);
+    CHECK(with_some_room.t.set_depth_m >= 1);
+    CHECK(std::fabs(with_some_room.t.set_depth_m - 4) >= 2);
+    up += with_some_room.t.set_depth_m < 4;
+  }
+  CHECK(up > 30);  // a quarter: half go up, and half of those by 3 m at most
+  CHECK(up < 70);
+}
+
+TEST_CASE("homing failure: the forms that steer replace the game's homing from 400 m on") {
+  for (const char* form : {"circle", "veer", "own_boat"}) {
+    CAPTURE(form);
+    Torpedo t(forced_plan(std::string("homing_failure:") + form, 3, TorpedoType::T5));
+    t.game_homes_to_deg = 70.0f;
+    t.go(400);
+    CHECK(t.written_to(tf::Field::CourseDeg).empty());
+    CHECK(t.run.game_steers);
+    t.go(402);
+    REQUIRE(t.written_to(tf::Field::CourseDeg).size() == 1);
+    CHECK(t.written_to(tf::Field::CourseDeg)[0].at.run_m < 401);
+    CHECK_FALSE(t.run.game_steers);
+    CHECK(t.t.course_deg != 70);
+    CHECK_FALSE(t.go(3000).run.game_steers);
+    // Also once it has hit something without exploding.
+    CHECK_FALSE(t.hit(false).run.game_steers);
+  }
+}
+
+TEST_CASE("homing failure, circle: to either side, radius 95 to 170 m, to the end of its range") {
+  Spread radius, side;
+  for (int shot = 1; shot <= 200; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("homing_failure:circle", shot, TorpedoType::T5));
+    t.game_homes_to_deg = 70.0f;
+    t.dt_s = 0.25f;
+    const std::string end = t.go_to_range().end(3000);
+    REQUIRE(t.written_to(tf::Field::TurnRadiusM).size() == 1);
+    radius.add(t.turn_radius_m);
+    side.add(t.t.yaw_deg);
+    CHECK(std::fabs(t.t.yaw_deg) > 1400);
+    CHECK(ok(end));
+  }
+  CHECK(radius.covers(95, 170));
+  CHECK(side.both_sides_alike());
+  Torpedo straight(forced_plan("homing_failure:circle", 1, TorpedoType::T5));
+  straight.obeys = false;
+  CHECK(mismatch(straight.go_to_range().end(3000), "off its planned circle"));
+}
+
+TEST_CASE("homing failure, veer: 10 to 60 degrees to either side, then straight on") {
+  Spread angle, side;
+  for (int shot = 1; shot <= 200; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(forced_plan("homing_failure:veer", shot, TorpedoType::T4));
+    t.game_homes_to_deg = 150.0f;
+    t.dt_s = 0.25f;
+    t.t.course_deg = 20;
+    const std::string end = t.go_to_range().end(3000);
+    angle.add(std::fabs(t.t.yaw_deg - 20));
+    side.add(t.t.yaw_deg - 20);
+    CHECK(ok(end));
+  }
+  CHECK(angle.covers(10, 60));
+  CHECK(side.both_sides_alike());
+}
+
+namespace {
+
+float distance_m(tf::Point a, tf::Point b) { return std::hypot(a.x - b.x, a.z - b.z); }
+
+}  // namespace
+
+TEST_CASE("homing failure, own boat: it comes back, follows a moving boat, and keeps its depth") {
+  for (const float fired_to_deg : {0.0f, 90.0f, -130.0f}) {
+    CAPTURE(fired_to_deg);
+    const tf::Plan plan = forced_plan("homing_failure:own_boat", 1, TorpedoType::T5);
+    Torpedo t(plan, 6);
+    t.game_homes_to_deg = 70.0f;
+    t.t.course_deg = fired_to_deg;
+    float nearest = 1e9f;
+    for (float to = 5; to <= 3000 && nearest > 10; to += 5) {
+      t.go(to);
+      t.boat = tf::Point{to * 0.25f, to * -0.1f};
+      if (to > 400) nearest = std::min(nearest, distance_m(t.t.at, *t.boat));
+    }
+    CHECK(nearest <= 10);
+    CHECK(t.t.set_depth_m == doctest::Approx(6 + plan.depth_error_m));
+    // Aimed afresh every 2 s.
+    const auto aims = t.written_to(tf::Field::CourseDeg);
+    REQUIRE(aims.size() > 5);
+    for (std::size_t i = 1; i < aims.size(); ++i)
+      CHECK(aims[i].t_s - aims[i - 1].t_s == doctest::Approx(2).epsilon(0.03));
+    CHECK(ok(t.end(5)));
+  }
+}
+
+TEST_CASE("homing failure, own boat: one that passes over it comes round again, the short way") {
+  Torpedo t(forced_plan("homing_failure:own_boat", 1, TorpedoType::T5));
+  int passes = 0;
+  bool near = false;
+  for (float to = 405; to <= 4500; to += 5) {
+    t.go(to);
+    const bool now_near = distance_m(t.t.at, {0, 0}) < 20;
+    passes += now_near && !near;
+    near = now_near;
+  }
+  CHECK(passes >= 3);
+  for (const auto& w : t.written_to(tf::Field::CourseDeg))
+    CHECK(std::fabs(w.write.value - w.at.yaw_deg) <= 180.01f);
   CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("homing failure, own boat: with the boat gone it runs straight on") {
+  Torpedo t(forced_plan("homing_failure:own_boat", 1, TorpedoType::T5));
+  t.game_homes_to_deg = 70.0f;
+  t.go(900);
+  t.boat.reset();
+  t.go(1300);
+  const float yaw = t.t.yaw_deg;
+  CHECK(t.go(3000).t.yaw_deg == yaw);
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("self-check: a homing torpedo that doesn't come back as planned is a mismatch") {
+  Torpedo t(forced_plan("homing_failure:own_boat", 1, TorpedoType::T5));
+  t.obeys = false;
+  CHECK(mismatch(t.go_to_range().end(3000), "off its planned course"));
+}
+
+TEST_CASE("homing failure: the trace says what the torpedo does, and from where") {
+  const auto detail = [](const char* form) {
+    Torpedo t(forced_plan(std::string("homing_failure:") + form, 1, TorpedoType::T5), 8);
+    t.go(1000);
+    return row_of(t.rows, "did", "homing_failure").detail;
+  };
+  CHECK(detail("circle").find(" m, from 400 m of run") != std::string::npos);
+  CHECK(detail("circle").find("to ") == 0);
+  CHECK(detail("veer").find(", at 400 m of run") != std::string::npos);
+  CHECK(detail("own_boat") == "homes on the own boat, from 400 m of run");
+  CHECK(detail("depth").find(": steers to ") != std::string::npos);
 }
 
 TEST_CASE("erratic run: a third hunt, a third snake, a third do both, and a tester can pick") {
@@ -2461,6 +2718,19 @@ TEST_CASE("the keys of the course faults and the erratic run") {
     CHECK(chance_of(plan, LaunchFault::TurnsBack) == e.turns_back);
     CHECK(chance_of(plan, LaunchFault::VeersOff) == e.veers_off);
     CHECK(chance_of(plan, LaunchFault::ErraticRun) == e.erratic);
+  }
+}
+
+TEST_CASE("the keys of the homing failure") {
+  const tf::ParsedText p =
+      tf::parse_text_file("[Rates]\nhoming_failure_homing=11\nhoming_failure_t4=12\n");
+  CHECK(p.notes.empty());
+  for (const auto& [type, pct] : {std::pair{TorpedoType::T4, 12.0}, {TorpedoType::T5, 11.0},
+                                  {TorpedoType::T11, 11.0}, {TorpedoType::T2, -1.0}}) {
+    CAPTURE(tf::type_name(type));
+    CHECK(chance_of(tf::order_shot(tf::kDefaultSettings, 1, 1, shot_of(type), nullptr,
+                                   p.options.rates),
+                    LaunchFault::HomingFailure) == pct);
   }
 }
 
