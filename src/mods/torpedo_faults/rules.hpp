@@ -43,6 +43,7 @@ enum class LaunchFault {
   CircularRun,
   TurnsBack,
   VeersOff,
+  HomingFailure,
   ErraticRun,
   SurfaceRunner,
   TooDeep,
@@ -188,6 +189,10 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
 
 // -- When a torpedo runs -----------------------------------------------------
 
+struct Point {
+  float x = 0, z = 0;  // metres; z is north
+};
+
 struct TorpedoState {
   float run_m = 0;
   float speed_kn = 0;
@@ -201,6 +206,8 @@ struct TorpedoState {
   bool magnetic = false;
   bool armed = false;    // it has a pistol and is past the arming distance
   bool touched = false;  // it hit something since the last step and is still there
+  Point at;
+  std::optional<Point> own_boat;  // the player's; empty = there is none any more
 };
 
 enum class Field {
@@ -255,6 +262,10 @@ struct RunState {
   double t_s = 0;
   bool fault_begun = false;  // the launch fault, if it waits for a point in the run
   bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
+  // Whether the game's own steering, a pattern or homing, may run in this step. Once a
+  // fault has taken over it stays off.
+  bool game_steers = true;
+  double aims_again_s = 0;  // when a torpedo that homes on a point takes its next aim
   Hunt hunt;
   Snake snake;
   TorpedoState last;
@@ -296,9 +307,6 @@ TraceRow launch_failure_row(int shot, float blocked_s);
 // It isn't a shot.
 TraceRow blocked_row(int tube, int left_s);
 
-struct Point {
-  float x = 0, z = 0;  // metres
-};
 struct Ship {
   Point centre;
   Point ahead;  // a vector of length 1
