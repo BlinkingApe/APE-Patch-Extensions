@@ -35,7 +35,7 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kCircularRun = {
-    LaunchFault::CircularRun, "circular_run", &Settings::course, chance, step, kForms};
+    LaunchFault::CircularRun, "circular_run", &Settings::course, chance, step, kForms, true};
 
 }  // namespace torpedo_faults
 }  // namespace ape

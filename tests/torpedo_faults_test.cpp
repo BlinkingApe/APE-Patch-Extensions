@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -1355,10 +1356,12 @@ TEST_CASE("the distance to a ship is measured from the line along its hull") {
 
 namespace {
 
-// Shot number `shot` with this fault forced, and one of its forms if named.
+// Shot number `shot` with these faults forced, joined by '+', and a form if named.
 tf::Plan forced_plan(const std::string& fault, int shot, TorpedoType type = TorpedoType::T2) {
   tf::Forced forced;
-  REQUIRE(tf::add_fault_named(fault, forced));
+  std::istringstream names(fault);
+  for (std::string name; std::getline(names, name, '+');)
+    REQUIRE(tf::add_fault_named(name, forced));
   return tf::order_shot(tf::kDefaultSettings, 21, shot, shot_of(type), &forced);
 }
 
@@ -1631,10 +1634,160 @@ TEST_CASE("premature: a hit before that is an ordinary hit") {
   CHECK(ok(t.end(8)));
 }
 
+TEST_CASE("the result names a fault only if it came about before the torpedo was gone") {
+  // All of these wait for a point in the run that lies beyond 40 m.
+  for (const char* fault : {"premature", "circular_run:later", "turns_back", "veers_off",
+                            "erratic_run"}) {
+    CAPTURE(fault);
+    Torpedo t(forced_plan(fault, 1));
+    CHECK(result_of(t.go(40).plan, t.run).name == "none");
+    const std::string name = std::string(fault).substr(0, std::string(fault).find(':'));
+    CHECK(result_of(t.go_to_range().plan, t.run).name == name);
+  }
+  // These are there from the launch on.
+  for (const char* fault : {"too_deep", "surface_runner", "dead_torpedo"}) {
+    CAPTURE(fault);
+    Torpedo t(forced_plan(fault, 1));
+    CHECK(result_of(t.go(40).plan, t.run).name == fault);
+  }
+}
+
+TEST_CASE("the result of a premature that hits a ship first, and is a dud there") {
+  Torpedo t(forced_plan("premature+dud", 1));
+  t.go(260);
+  REQUIRE_FALSE(t.exploded);
+  t.hit(true);
+  CHECK(result_of(t.plan, t.run).name == "dud");
+}
+
 TEST_CASE("self-check: a premature that doesn't explode is not ok") {
   Torpedo t(forced_plan("premature", 1));
   t.obeys = false;
   CHECK(mismatch(t.go_to_range().end(3000), "was to explode"));
+}
+
+// -- the end of the run
+
+namespace {
+
+// Runs 1000 m without a hit. A premature is far more common than the end of the run, so
+// no Launch Fault: a plan for that comes from the tester.
+Torpedo ran_out(const tf::Plan& plan, bool set_to_magnetic = true) {
+  Torpedo t(plan);
+  t.plan.launch = LaunchFault::None;
+  t.dt_s = 0.1f;
+  t.t.range_m = 1000;
+  t.t.magnetic = set_to_magnetic;
+  t.go_to_range();
+  return t;
+}
+tf::Plan rolled_plan(const tf::ShotInputs& in, int shot = 1, const tf::Settings& s = tf::kDefaultSettings) {
+  return order(s, 5, shot, in);
+}
+std::string end_of_run_chance(TorpedoType type, tf::Date date, bool set_to_magnetic) {
+  const Torpedo t = ran_out(rolled_plan(magnetic(type, date)), set_to_magnetic);
+  return row_of(t.rows, "roll", "end_of_run").chance_pct;
+}
+
+}  // namespace
+
+TEST_CASE("end of run: its chance by type and by what the pistol counts as") {
+  const tf::Date in_use = {1940, 1, 1}, withdrawn = {1941, 1, 1}, late = {1943, 10, 1};
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat1,
+                                 TorpedoType::Fat2, TorpedoType::Lut1, TorpedoType::Lut2}) {
+    CAPTURE(tf::type_name(type));
+    CHECK(end_of_run_chance(type, in_use, true) == "10.00");
+    CHECK(end_of_run_chance(type, in_use, false) == "2.00");
+    CHECK(end_of_run_chance(type, withdrawn, true) == "2.00");
+  }
+  CHECK(end_of_run_chance(TorpedoType::T7, late, true) == "10.00");
+  CHECK(end_of_run_chance(TorpedoType::T7, late, false) == "2.00");
+  for (const bool set_to_magnetic : {true, false}) {
+    CHECK(end_of_run_chance(TorpedoType::T4, late, set_to_magnetic) == "2.00");
+    CHECK(end_of_run_chance(TorpedoType::T5, late, set_to_magnetic) == "50.00");
+    CHECK(end_of_run_chance(TorpedoType::T11, late, set_to_magnetic) == "50.00");
+  }
+}
+
+TEST_CASE("end of run: many torpedoes explode there as often as the chance says") {
+  int exploded = 0;
+  for (int shot = 1; shot <= 1000; ++shot) {
+    const Torpedo t = ran_out(rolled_plan(shot_of(TorpedoType::T5), shot));
+    exploded += t.exploded;
+    REQUIRE(ok(t.end(3000)));
+    REQUIRE(result_of(t.plan, t.run).name == (t.exploded ? "end_of_run" : "none"));
+  }
+  CHECK(exploded > 450);
+  CHECK(exploded < 550);
+}
+
+TEST_CASE("end of run: it explodes in the last metres, before the range is up") {
+  for (const float speed_kn : {30.0f, 44.0f}) {
+    Torpedo t(forced_plan("end_of_run", 1));
+    t.t.speed_kn = speed_kn;
+    t.go_to_range();
+    REQUIRE(t.exploded);
+    CHECK(t.t.run_m > 4990);
+    CHECK(t.t.run_m < 5000);
+    CHECK(ok(t.end(3000)));
+    const tf::TraceRow r = row_of(t.rows, "roll", "end_of_run");
+    CHECK(r.rolled == "forced");
+    CHECK(r.happened == "yes");
+  }
+}
+
+TEST_CASE("end of run: none for a torpedo that stopped early, sank, or failed on contact") {
+  Torpedo dead(forced_plan("dead_torpedo+end_of_run", 1));
+  CHECK_FALSE(dead.go_to_range().exploded);
+  CHECK(result_of(dead.plan, dead.run).name == "dead_torpedo");
+
+  Torpedo cut(forced_plan("end_of_run", 1));  // whatever gave it a shorter range than its own
+  cut.go(400).t.range_m = 2000;
+  cut.run.check.expected.range_m = 2000;
+  CHECK_FALSE(cut.go_to_range().exploded);
+  CHECK(ok(cut.end(3000)));
+
+  for (const bool hard : {true, false}) {
+    Torpedo t(forced_plan("dud+end_of_run", 1));
+    t.go(400).hit(hard);
+    t.t.touched = false;
+    CHECK_FALSE(t.go_to_range().exploded);
+    CHECK(result_of(t.plan, t.run).name == "dud");
+  }
+}
+
+TEST_CASE("end of run: a circling or deep torpedo has one as well") {
+  Torpedo t(forced_plan("circular_run+end_of_run", 1));
+  CHECK(t.go_to_range().exploded);
+  CHECK(ok(t.end(3000)));
+  CHECK(result_of(t.plan, t.run).name == "circular_run+end_of_run");
+}
+
+TEST_CASE("end of run: the player's rate, the pistol group and 'Dud torpedoes' apply") {
+  tf::Settings s = tf::kDefaultSettings;
+  tf::ShotInputs in = magnetic(TorpedoType::T2, {1940, 1, 1});
+  s.multiplier = 3;
+  CHECK(row_of(ran_out(rolled_plan(in, 1, s)).rows, "roll", "end_of_run").chance_pct == "30.00");
+  s.pistol = 0;
+  CHECK(line_of(ran_out(rolled_plan(in, 1, s)).rows, "end_of_run").empty());
+  s = tf::kDefaultSettings;
+  in.dud_torpedoes_on = false;
+  CHECK(line_of(ran_out(rolled_plan(in, 1, s)).rows, "end_of_run").empty());
+}
+
+TEST_CASE("end of run: a shot forced without it gets none, and the pistol group doesn't matter") {
+  CHECK_FALSE(ran_out(forced_plan("none", 1, TorpedoType::T5)).exploded);
+  tf::Settings s = tf::kDefaultSettings;
+  s.pistol = 0;
+  tf::Forced forced;
+  REQUIRE(tf::add_fault_named("end_of_run", forced));
+  CHECK(ran_out(tf::order_shot(s, 1, 1, shot_of(TorpedoType::T2), &forced)).exploded);
+}
+
+TEST_CASE("end of run: the roll's row says what the pistol counted as") {
+  const Torpedo t = ran_out(rolled_plan(magnetic(TorpedoType::T2, {1940, 1, 1})));
+  CHECK(row_of(t.rows, "roll", "end_of_run").detail.find(" m of run, counts as magnetic") !=
+        std::string::npos);
 }
 
 TEST_CASE("turns back and veers off: one turn at 100 to 1500 m, to either side, then straight on") {
@@ -2330,6 +2483,21 @@ TEST_CASE("the keys of the magnetic pistol") {
     CHECK(chance_of(plan, LaunchFault::Premature) == e.premature);
     CHECK(plan.keel_pct.value_or(0) == e.keel);
   }
+}
+
+TEST_CASE("the end of run keys each change their own chance") {
+  const tf::ParsedText p = tf::parse_text_file(
+      "[Rates]\nend_of_run_homing=11\nend_of_run_magnetic=12\nend_of_run_impact=13\n");
+  CHECK(p.notes.empty());
+  const auto pct = [&](TorpedoType type, bool set_to_magnetic) {
+    const Torpedo t = ran_out(tf::order_shot(tf::kDefaultSettings, 1, 1,
+                                             magnetic(type, {1940, 1, 1}), nullptr,
+                                             p.options.rates), set_to_magnetic);
+    return row_of(t.rows, "roll", "end_of_run").chance_pct;
+  };
+  CHECK(pct(TorpedoType::T5, true) == "11.00");
+  CHECK(pct(TorpedoType::T2, true) == "12.00");
+  CHECK(pct(TorpedoType::T2, false) == "13.00");
 }
 
 TEST_CASE("a dud chance can't rise with the angle: it is held to the one before") {

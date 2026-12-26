@@ -59,6 +59,7 @@ struct Forced {
   bool dud = false;
   int form = -1;  // of the launch fault; -1 = roll it
   bool no_keel_explosion = false;
+  bool end_of_run = false;
 };
 
 // Adds the fault of that name; "none" adds nothing. A Launch Fault's name can be
@@ -169,6 +170,14 @@ struct Plan {
   bool no_keel_explosion = false;
 
   bool pistol_off = false;  // the group that both belong to is switched off
+
+  // Exploding at the end of its range, rolled only there. The chance depends on what the
+  // pistol counts as by then. None = it isn't rolled at all.
+  struct EndOfRun {
+    double magnetic_pct, impact_pct;
+    bool forced;  // what the tester chose, if the shot's faults are forced
+  };
+  std::optional<EndOfRun> end_of_run;
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
@@ -249,6 +258,9 @@ struct RunState {
   double t_s = 0;
   bool fault_begun = false;  // the launch fault, if it waits for a point in the run
   bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
+  float full_range_m = 0;  // at the launch, before a fault could cut it
+  bool end_of_run = false;  // it has got there
+  const char* set_off_by = nullptr;  // the Situational Fault that made it explode
   Hunt hunt;
   Snake snake;
   TorpedoState last;
