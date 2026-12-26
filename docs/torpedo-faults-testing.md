@@ -45,22 +45,25 @@ one repeats for all later shots.
 
 - `none`: this shot gets no fault.
 - `dead_torpedo+dud`: `+` joins one launch fault with others that need a hit or the like.
-- `name:form`: picks the form of a fault that has several. Without it the form is rolled.
+- `name:form`: picks the form of a fault that has several, for instance
+  `surface_runner:leap`. Without it the form is rolled.
 - A shot gets exactly what its entry names, whatever the chances, the date, the weather and
-  the groups in APE say.
+  the groups in APE say. A Standing Error, such as `depth_error`, comes on top unless its
+  group is off.
 - A fault that can't happen to that torpedo type is refused, and the trace says so. An
   unknown name gives that shot no fault, and `ape_act.log` says so.
 - A shot the game itself refuses still uses up its entry.
 
-Faults so far, with their forms:
-
-| Fault | Forms |
+| Fault | What it does |
 |---|---|
-| `circular_run` | `at_once` (after 10 m), `later` (after 50 to 500 m) |
-| `turns_back`, `veers_off` | |
-| `erratic_run` | `hunt` (in depth), `snake` (from side to side), `both` |
-| `dead_torpedo` | |
-| `dud` | |
+| `circular_run` | Circles to the end of its range. Forms: `at_once` (after 10 m), `later` (after 50 to 500 m) |
+| `turns_back` | Turns round once, then runs straight on |
+| `veers_off` | Turns 10 to 60 degrees once, then runs straight on |
+| `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both` |
+| `surface_runner` | Forms: `flat` runs along the surface; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
+| `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
+| `dead_torpedo` | Leaves the tube and sinks |
+| `dud` | Doesn't explode when it hits |
 
 Which side, how far and from where is always rolled, so it depends on the seed and the shot.
 
@@ -78,6 +81,13 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I up to 31 May 1940 |
 | `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II up to 31 May 1940 |
 | `erratic_run_late` | 2 *est.* | All of these from 1 June 1940, and the T VII |
+| `surface_runner_early` | 4 | As for `circular_run_early` |
+| `surface_runner_late` | 4 | As for `circular_run_late` |
+| `surface_runner_winter` | 6 | Instead of these two from December to March north of 55 N, but not for the T VII |
+| `surface_runner_homing` | 0.3 | T V, T XI |
+| `surface_runner_t4` | 0.3 | T IV |
+| `too_deep_late` | 6 *est.* | As for `circular_run_late`. None before |
+| `too_deep_late_1942` | 3 *est.* | The same from 1 February 1942 |
 | `dead_torpedo_early` | 3 | As for `circular_run_early` |
 | `dead_torpedo_late` | 3 | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
@@ -89,6 +99,10 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `dud_late_below_6` | 100 | Duds from 1 June 1940, hitting at less than 6 degrees |
 | `dud_late_6_10` | 50 *est.* | 6 to 10 degrees |
 | `dud_late_above_10` | 0.5 | Above 10 degrees |
+
+The first three surface runner chances are doubled for a torpedo set shallower than 3 m, or
+shallower than 4 m with wind above 10 m/s, but not for the T VII. Such a chance is held to
+12%, before the **Fault rate**.
 
 A Dud chance can't be higher than the one for a smaller angle. If it is, the smaller one
 counts, and `ape_act.log` says so. Dates, weather limits and distances can't be changed.
@@ -126,7 +140,9 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
 ```
 
 - **Inputs**: what the chances depend on, then any rule that changed one.
-- **Standing**: errors every torpedo of that kind has, if there are any.
+- **Standing**: errors every torpedo of that kind has, if there are any. `depth_error` is how
+  much deeper than set it runs. It never lifts a torpedo above 1 m, so the change can turn out
+  smaller; the line after the launch says to what depth it steers.
 - **Launch**: one roll, and the share of it that each fault has. A fault that can't happen to
   this type is left out. `off` means its group is switched off in APE.
 - **Rolls**: made in advance. They only show if the case arises, for instance a hit.
@@ -141,6 +157,7 @@ trace files and `ape_act.log`. Typical ones:
 | It says | It means |
 |---|---|
 | `... m deep after ..., 4.0 m was planned` | The wrong depth. At 25 m it is h.sie's own failure, which should be off |
+| `reached its range, but planned leaps still to come` | A leaping surface runner that didn't leave the water |
 | `exploded early with no ship near` | The game's own early explosion, which should be off. The coast and the sea bed can also cause it |
 | `hit and didn't explode, but no dud was planned` | The game's own Dud, which should be off |
 | `off its planned course`, `off its planned circle`, `but swings of ... were planned`, `still running after`, `stopped after` | A fault that didn't work, or that nobody planned |

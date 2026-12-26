@@ -16,8 +16,6 @@
 namespace ape {
 namespace torpedo_faults {
 
-// Rolled for this shot, evenly spread from `low` to `high`.
-float rolled_between(const Plan& plan, const char* purpose, float low, float high);
 // 1 = port, -1 = starboard, as often as each other.
 int rolled_side(const Plan& plan, const char* purpose);
 const char* side_name(int side);  // "port"
@@ -27,7 +25,8 @@ void circle(Moment& m, int side, float radius_m);
 // Turns by this much from the course it is steering, port being positive, and runs on.
 void turn_by(Moment& m, float degrees);
 
-// Swings this far either side of the depth it is set to, or of a deeper one if it
+// Swings this far either side of the depth it is set to, its depth error
+// included, or of a deeper one if it
 // would come within half a metre of the surface. Begin once; then go on every step.
 void begin_hunting(Moment& m, float swing_m);
 void go_on_hunting(Moment& m);

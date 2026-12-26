@@ -203,7 +203,7 @@ Ranges are spread evenly and sides are 50:50 unless stated. These ranges are bui
 | Turns back | 100-1500 m | One swing of 120-200 degrees, then straight |
 | Veers off course | 100-1500 m | One turn of 10-60 degrees, then straight |
 | Erratic run | 50 m, once the first turn is finished | A third hunt in depth by 1-2.5 m either side; a third snake by 5-15 degrees either side, 8-20 s per leg; a third do both |
-| Surface runner | At launch | Half run at depth 0. Half leap 1-3 times, then dive to 10-15 m and stay there |
+| Surface runner | At launch | Half run at depth 0 (`flat`). Half leap (`leap`) 1-3 times, then dive to 10-15 m and stay there |
 | Runs far too deep | At launch | 1-3 m deeper, on top of the normal depth error |
 | Dead torpedo | At launch | Coasts about 17 m and sinks |
 | Stops early | At 20-90% of its range | Stops and sinks; no end-of-run explosion |
@@ -218,7 +218,7 @@ Details that matter:
 - **Dive angle**: TEST_3 limits torpedoes to 3 degrees, so depth changes slowly. Keep that, except for a leaping surface runner, which gets **12 degrees**.
 - **Hunting**: aim 10 m past the wanted depth and turn round on reaching the swing. That gave the wanted swing at about 13 s each. Keep the centre at least the swing plus 0.5 m deep, so it doesn't break the surface.
 - **Snaking**: make the first leg half as long as the rest, or the whole snake lies to one side of the course.
-- **Leaping**: aim 8 m above the water until it is out, then down to 5 m, then up again. It left the water every 7-9 s and stayed stable, also in rough sea.
+- **Leaping**: aim 8 m above the water until it is out, then down to 5 m, then up again. It left the water every 7-9 s and stayed stable, also in rough sea. **[agent]** It starts by going down to 5 m: in rough sea the tube itself can be out of the water, which counted as a leap.
 - **FAT and LUT**: when a steering fault starts, the pattern stops. An erratic FAT or LUT only hunts in depth, because the pattern waits for an exact course and snaking would upset it.
 - **Mirrored pattern**: both the turn angle and the leg heading must be mirrored. Changing the turn alone only makes the first turn come earlier.
 - **Homing torpedoes**: a steering fault must replace the game's homing code, which otherwise sets the course again every 2 s.
@@ -316,7 +316,7 @@ The save keeps a torpedo's position, course, turn rate, depth, speed, range and 
 Optional, in the game folder, for modders and testers. Missing file or key: the built-in value. Unknown key or bad value: ignored, and noted in `ape_act.log`. Numbers use a point whatever the Windows language.
 
 - **Trace section**: `FaultTrace` (0 or 1, default 0), `Seed` (0 = random), `ForceFaults`.
-- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
+- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. **[agent]** `surface_runner_winter` and `too_deep_late_1942` are the chances with a season or a later date of their own; the 12% limit holds for edited surface runner chances too. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
 - **`ForceFaults`** lists one entry per shot, in firing order; the last repeats. `+` joins a Launch Fault with Situational ones: `circular_run, none, premature+chain_explosion, dud`. It works only while the trace is on, and ignores chance, date, weather and group switches. A fault impossible for that type is refused and noted.
 - **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle`. Without it the form is rolled. Reason: the final check has to see each form.
 - **[agent]** An entry gives exactly the faults it names: no other Launch or Situational Fault happens to that shot. Standing Errors still apply unless their group is off. `chain_explosion` stands on the shot that explodes first and then sets off every armed neighbour in range. With "Dud torpedoes" off, nothing is forced either. Reason: found while splitting the spec, as the final check needs one clear meaning.

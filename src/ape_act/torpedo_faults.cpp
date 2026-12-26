@@ -85,6 +85,7 @@ constexpr Address kWorld = 0x48;
 constexpr Address kRealism = 0x4C;
 constexpr Address kType = 0xA8;
 constexpr Address kSetDepth = 0xBC;
+constexpr Address kDiveLimit = 0xC0;
 constexpr Address kBlastEffect = 0xD8;  // cleared when it explodes, sinks or runs aground
 constexpr Address kPistol = 0xE8;
 constexpr Address kCourse = 0xF4;
@@ -349,6 +350,9 @@ void apply(void* torpedo, const Write& w) {
       // In radians per second, from the speed in units per second.
       field<float>(torpedo, kTurnRate) =
           field<float>(torpedo, kSpeed) / (w.value / kMetresPerUnit);
+      break;
+    case Field::DiveLimitDeg:
+      field<float>(torpedo, kDiveLimit) = w.value / kDegreesPerRadian;
       break;
   }
 }

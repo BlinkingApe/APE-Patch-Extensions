@@ -28,10 +28,6 @@ void snake_towards(Moment& m, int to, double for_s) {
 
 }  // namespace
 
-float rolled_between(const Plan& plan, const char* purpose, float low, float high) {
-  return low + (high - low) * static_cast<float>(roll_pct(plan.seed, plan.shot, purpose) / 100);
-}
-
 int rolled_side(const Plan& plan, const char* purpose) {
   return roll_pct(plan.seed, plan.shot, purpose) < 50 ? 1 : -1;
 }
@@ -55,7 +51,10 @@ void begin_hunting(Moment& m, float swing_m) {
   Hunt& h = m.run.hunt;
   h.swing_m = swing_m;
   h.centre_m = std::max(m.now.set_depth_m, swing_m + kUnderSurfaceM);
-  m.run.check.expected.depth_m = h.centre_m;
+  m.run.steers_to_m = h.centre_m;
+  // Not always the torpedo's own depth: something else can have changed that.
+  std::optional<float>& expected = m.run.check.expected.depth_m;
+  expected = std::max(expected.value_or(h.centre_m), swing_m + kUnderSurfaceM);
   m.run.check.expected.depth_swing_m = swing_m;
   hunt_towards(m, 1);
 }

@@ -11,9 +11,10 @@ namespace torpedo_faults {
 namespace {
 
 // How closely a torpedo keeps to what is expected, once it is there.
-constexpr float kDepthTolerance = 1.0f;
 constexpr float kCourseTolerance = 2.0f;
 constexpr float kRangeTolerance = 5.0f;
+// With a new depth it can go on up or down this far before it turns round.
+constexpr float kDepthOvershoot = 2.0f;
 // A torpedo that explodes this close to the line along a hull has hit it, or passed
 // under it: half a ship's beam and some room.
 constexpr float kNearShip = 40.0f;
@@ -26,12 +27,12 @@ float depth_change(float left, float run) {
 float course_change(float, float run) { return 0.15f * run; }
 
 // Whether a value is further from its target than it can be on its way there. Starts
-// afresh when the target has changed.
+// afresh when the target has changed; then it can first go `overshoot` the wrong way.
 bool strays(SelfCheck::Slack& slack, const std::optional<float>& target, float off, float run,
-            float tolerance, float (*change)(float left, float run)) {
+            float tolerance, float overshoot, float (*change)(float left, float run)) {
   if (slack.target != target) {
     slack.target = target;
-    slack.left = off;
+    slack.left = off + overshoot;
     return false;
   }
   if (!target) return false;
@@ -74,9 +75,10 @@ std::string stray(SelfCheck& c, const TorpedoState& now, float ran) {
   const Expected& e = c.expected;
   const float deep = e.depth_m ? std::fabs(now.depth_m - *e.depth_m) : 0;
   const float turned = e.course_deg ? std::fabs(now.yaw_deg - *e.course_deg) : 0;
-  const bool depth = strays(c.depth, e.depth_m, deep, ran, kDepthTolerance + e.depth_swing_m,
-                            depth_change);
-  const bool course = strays(c.course, e.course_deg, turned, ran, kCourseTolerance, course_change);
+  const bool depth = strays(c.depth, e.depth_m, deep, ran, e.depth_tolerance_m + e.depth_swing_m,
+                            kDepthOvershoot, depth_change);
+  const bool course = strays(c.course, e.course_deg, turned, ran, kCourseTolerance, 0,
+                             course_change);
   if (depth)
     return text("%.1f m deep after %.0f m, %.1f m was planned", now.depth_m, now.run_m,
                 *e.depth_m);
@@ -140,6 +142,8 @@ std::string mismatch_at_end(const Plan& plan, const RunState& run, const Ending&
   if (run.stopped && std::fabs(c.stopped_at_m - c.expected.range_m) > kRangeTolerance)
     return text("stopped after %.0f m, its planned range is %.0f m", c.stopped_at_m,
                 c.expected.range_m);
+  if (run.stopped && c.expected.leaps_left > 0)
+    return text("reached its range, but planned leaps still to come: %d", c.expected.leaps_left);
   return "";
 }
 

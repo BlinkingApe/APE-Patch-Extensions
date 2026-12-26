@@ -3,6 +3,7 @@
 
 #include "doctest.h"
 
+#include <algorithm>
 #include <clocale>
 #include <cmath>
 #include <cstdint>
@@ -47,6 +48,15 @@ double chance_of(const tf::Plan& plan, LaunchFault fault) {
   return c ? c->pct : -1;
 }
 double dead_chance(const tf::Plan& plan) { return chance_of(plan, LaunchFault::DeadTorpedo); }
+
+// The first row of that kind and name.
+tf::TraceRow row_of(const std::vector<tf::TraceRow>& rows, const std::string& kind,
+                    const std::string& name) {
+  for (const tf::TraceRow& r : rows)
+    if (r.kind == kind && r.name == name) return r;
+  FAIL("no such row: " << kind << " " << name);
+  return {};
+}
 
 // The share of many shots that get a dead torpedo, in percent.
 double dead_pct(const tf::Settings& s, const tf::ShotInputs& in) {
@@ -163,6 +173,22 @@ TEST_CASE("the player's rate and the propulsion group apply to a dead torpedo") 
   s.propulsion = 0;
   CHECK(dead_chance(order(s, 1, 1, shot_of(TorpedoType::T2))) == 0);
   CHECK(dead_pct(s, shot_of(TorpedoType::T2)) == 0);
+}
+
+TEST_CASE("the launch faults lie in the order of the PRD's table") {
+  const auto faults = [](TorpedoType type) {
+    std::vector<LaunchFault> out;
+    for (const tf::LaunchChance& c : order(tf::kDefaultSettings, 1, 1, shot_of(type)).chances)
+      out.push_back(c.fault);
+    return out;
+  };
+  CHECK((faults(TorpedoType::T1) ==
+         std::vector<LaunchFault>{LaunchFault::CircularRun, LaunchFault::TurnsBack,
+                                  LaunchFault::VeersOff, LaunchFault::ErraticRun,
+                                  LaunchFault::SurfaceRunner, LaunchFault::TooDeep,
+                                  LaunchFault::DeadTorpedo}));
+  CHECK((faults(TorpedoType::T5) ==
+         std::vector<LaunchFault>{LaunchFault::SurfaceRunner, LaunchFault::DeadTorpedo}));
 }
 
 TEST_CASE("launch chances that add up to more than 100% shrink in proportion") {
@@ -349,6 +375,285 @@ TEST_CASE("circling and turning belong to the Course group, erratic runs to Dept
   CHECK(chance_of(plan, LaunchFault::VeersOff) == doctest::Approx(2.25));
   CHECK(chance_of(plan, LaunchFault::ErraticRun) == 0);
   CHECK(share_of(plan, LaunchFault::ErraticRun)->off);
+}
+
+// -- depth: the normal error -------------------------------------------------
+
+namespace {
+
+// How much deeper than set each of many torpedoes without a Launch Fault is steered,
+// in metres.
+std::vector<float> depth_errors(const tf::Settings& s, const tf::ShotInputs& in,
+                                float set_depth_m = 10) {
+  const tf::Forced none;
+  std::vector<float> out;
+  for (int shot = 1; shot <= 8000; ++shot) {
+    const tf::Plan plan = tf::order_shot(s, 5, shot, in, &none);
+    tf::RunState run;
+    tf::TorpedoState start = at(0, 30, 1);
+    start.set_depth_m = set_depth_m;
+    const float to = written(tf::step(shot, plan, run, start, 0.05f), tf::Field::SetDepthM);
+    out.push_back(to < 0 ? 0 : to - set_depth_m);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+// The error that this share of them stays below.
+float below(const std::vector<float>& sorted, double share) {
+  return sorted[static_cast<std::size_t>(share * (sorted.size() - 1))];
+}
+
+tf::ShotInputs g7a_at(float speed_kn, tf::Date date) {
+  tf::ShotInputs in = shot_of(TorpedoType::T1);
+  in.speed_kn = speed_kn;
+  in.date = date;
+  return in;
+}
+
+}  // namespace
+
+TEST_CASE("early depth error: evenly spread from 0 to 2.7 m too deep, to 1.9 m for a G7a at 44 kn") {
+  const struct {
+    TorpedoType type;
+    float speed_kn;
+    double most;
+  } expected[] = {{TorpedoType::T1, 40, 2.7},
+                  {TorpedoType::T1, 44, 1.9},
+                  {TorpedoType::Lut1, 44, 1.9},
+                  {TorpedoType::T2, 30, 2.7}};
+  for (const auto& e : expected) {
+    CAPTURE(static_cast<int>(e.type));
+    CAPTURE(e.speed_kn);
+    tf::ShotInputs in = shot_of(e.type);
+    in.speed_kn = e.speed_kn;
+    in.date = {1940, 5, 31};
+    const std::vector<float> m = depth_errors(tf::kDefaultSettings, in);
+    CHECK(m.front() >= 0);
+    CHECK(below(m, 0.25) == doctest::Approx(e.most * 0.25).epsilon(0.05));
+    CHECK(below(m, 0.5) == doctest::Approx(e.most * 0.5).epsilon(0.05));
+    CHECK(below(m, 0.75) == doctest::Approx(e.most * 0.75).epsilon(0.05));
+    CHECK(m.back() <= e.most + 0.001);
+    CHECK(m.back() > e.most - 0.02);
+  }
+}
+
+TEST_CASE("late depth error: up to 1.5 m either way, small ones most common, for every type") {
+  for (const TorpedoType type : {TorpedoType::T1, TorpedoType::T5, TorpedoType::T7,
+                                 TorpedoType::Lut2}) {
+    CAPTURE(static_cast<int>(type));
+    tf::ShotInputs in = shot_of(type);
+    in.speed_kn = 44;
+    in.date = {1940, 6, 1};
+    const std::vector<float> m = depth_errors(tf::kDefaultSettings, in);
+    CHECK(m.front() >= -1.501f);
+    CHECK(m.front() < -1.45f);
+    CHECK(m.back() <= 1.501f);
+    CHECK(m.back() > 1.45f);
+    CHECK(below(m, 0.5) == doctest::Approx(0).scale(1).epsilon(0.03));
+    // In a triangle, an eighth of it lies beyond half its width on each side.
+    CHECK(below(m, 0.125) == doctest::Approx(-0.75).epsilon(0.05));
+    CHECK(below(m, 0.875) == doctest::Approx(0.75).epsilon(0.05));
+  }
+}
+
+TEST_CASE("the depth error never lifts a torpedo above 1 m, and one set to 1 m can still run deep") {
+  const tf::ShotInputs in = shot_of(TorpedoType::T2);
+  const std::vector<float> two = depth_errors(tf::kDefaultSettings, in, 2);
+  CHECK(two.front() == doctest::Approx(-1));
+  CHECK(two.back() > 1.4f);
+  const std::vector<float> one = depth_errors(tf::kDefaultSettings, in, 1);
+  CHECK(one.front() == 0);
+  CHECK(one.back() > 1.4f);
+}
+
+TEST_CASE("the depth error follows the depth group and a rate below 1") {
+  const tf::ShotInputs in = g7a_at(30, {1940, 1, 1});
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 0.1f;
+  CHECK(depth_errors(s, in).back() == doctest::Approx(0.27).epsilon(0.02));
+  s.multiplier = 3;
+  CHECK(depth_errors(s, in).back() == doctest::Approx(2.7).epsilon(0.01));
+  s.depth = 0;
+  CHECK(depth_errors(s, in).back() == 0);
+}
+
+TEST_CASE("a torpedo that runs too deep does so on top of its depth error") {
+  const tf::Forced too_deep = {LaunchFault::TooDeep}, none;
+  const tf::ShotInputs in = g7a_at(30, {1940, 1, 1});
+  bool below_both = false;
+  for (int shot = 1; shot <= 200; ++shot) {
+    const auto depth = [&](const tf::Forced& f) {
+      const tf::Plan plan = tf::order_shot(tf::kDefaultSettings, 1, shot, in, &f);
+      tf::RunState run;
+      tf::TorpedoState start = at(0, 30, 1);
+      start.set_depth_m = 4;
+      tf::step(shot, plan, run, start, 0.05f);
+      return run.steers_to_m;
+    };
+    const float more = depth(too_deep) - depth(none);
+    REQUIRE(more >= 0.999f);
+    REQUIRE(more <= 3.001f);
+    below_both = below_both || depth(too_deep) > 4 + 2.7f;
+  }
+  CHECK(below_both);
+}
+
+TEST_CASE("the depth error's row gives its size and the range it came from") {
+  const auto row = [](const tf::Settings& s, const tf::ShotInputs& in) {
+    tf::Plan plan = order(s, 1, 1, in);
+    return row_of(tf::order_rows(1, 1, in, plan), "standing", "depth_error");
+  };
+  tf::Settings s = tf::kDefaultSettings;
+  const auto range = [](const tf::TraceRow& r) { return r.detail.substr(r.detail.find(" m ") + 3); };
+  CHECK(range(row(s, g7a_at(30, {1940, 1, 1}))) == "(range 0 to +2.7)");
+  CHECK(range(row(s, g7a_at(44, {1940, 1, 1}))) == "(range 0 to +1.9)");
+  CHECK(range(row(s, shot_of(TorpedoType::T2))) == "(range -1.5 to +1.5)");
+  s.multiplier = 0.5f;
+  CHECK(range(row(s, g7a_at(44, {1940, 1, 1}))) == "(range 0 to +0.95)");
+  s.depth = 0;
+  const tf::TraceRow off = row(s, shot_of(TorpedoType::T2));
+  CHECK(off.chance_pct == "off");
+  CHECK(off.detail.empty());
+}
+
+// -- depth: running too deep -------------------------------------------------
+
+TEST_CASE("too deep: its chance on both sides of each date, by type") {
+  const struct {
+    tf::Date date;
+    double pct;
+  } expected[] = {{{1939, 9, 1}, 0},  {{1940, 5, 31}, 0}, {{1940, 6, 1}, 6},
+                  {{1942, 1, 31}, 6}, {{1942, 2, 1}, 3},  {{1945, 4, 1}, 3}};
+  const auto pct = [](TorpedoType type, tf::Date date) {
+    tf::ShotInputs in = shot_of(type);
+    in.date = date;
+    return chance_of(order(tf::kDefaultSettings, 1, 1, in), LaunchFault::TooDeep);
+  };
+  for (const auto& e : expected) {
+    CAPTURE(e.date.year);
+    CAPTURE(e.date.month);
+    for (const TorpedoType type : {TorpedoType::T1, TorpedoType::Fat1, TorpedoType::Lut1,
+                                   TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat2,
+                                   TorpedoType::Lut2})
+      CHECK(pct(type, e.date) == doctest::Approx(e.pct));
+    for (const TorpedoType type : {TorpedoType::T4, TorpedoType::T5, TorpedoType::T11})
+      CHECK(pct(type, e.date) == -1);
+  }
+  CHECK(pct(TorpedoType::T7, {1945, 1, 1}) == doctest::Approx(3));
+  CHECK(pct(TorpedoType::T7, {1940, 1, 1}) == doctest::Approx(6));  // it has no early rate
+}
+
+TEST_CASE("a torpedo that runs too deep goes 1 to 3 m below what it was set to") {
+  float least = 100, most = 0;
+  for (int shot = 1; shot <= 2000; ++shot) {
+    tf::Plan plan;
+    plan.shot = shot;
+    plan.launch = LaunchFault::TooDeep;
+    tf::RunState run;
+    tf::TorpedoState start = at(0, 30, 1);
+    start.set_depth_m = 5;
+    const float deeper = written(tf::step(shot, plan, run, start, 0.05f), tf::Field::SetDepthM) - 5;
+    least = std::min(least, deeper);
+    most = std::max(most, deeper);
+    REQUIRE(tf::step(shot, plan, run, at(1, 30, 1), 0.05f).writes.empty());
+  }
+  CHECK(least >= 1);
+  CHECK(least < 1.02f);
+  CHECK(most <= 3);
+  CHECK(most > 2.98f);
+}
+
+// -- depth: surface runners: their chance ------------------------------------
+
+namespace {
+
+struct SurfaceCase {
+  tf::Date date;
+  float latitude_deg, set_depth_m, wind_ms;
+  double pct;
+};
+tf::ShotInputs surface_shot(TorpedoType type, const SurfaceCase& c) {
+  tf::ShotInputs in = shot_of(type);
+  in.date = c.date;
+  in.latitude_deg = c.latitude_deg;
+  in.set_depth_m = c.set_depth_m;
+  in.wind_ms = c.wind_ms;
+  return in;
+}
+tf::LaunchChance surface_chance(const tf::ShotInputs& in, const tf::Rates& rates = tf::Rates()) {
+  for (const tf::LaunchChance& c :
+       tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, rates).chances)
+    if (c.fault == LaunchFault::SurfaceRunner) return c;
+  return {LaunchFault::None, -1};
+}
+
+}  // namespace
+
+TEST_CASE("surface runner: its chance on both sides of each limit") {
+  const SurfaceCase cases[] = {
+      {{1941, 7, 1}, 60, 5, 5, 4},
+      {{1939, 10, 1}, 60, 5, 5, 4},  // the same early and late
+      // December to March, north of 55 N.
+      {{1940, 11, 30}, 60, 5, 5, 4},
+      {{1940, 12, 1}, 60, 5, 5, 6},
+      {{1941, 1, 15}, 60, 5, 5, 6},
+      {{1940, 2, 15}, 60, 5, 5, 6},
+      {{1941, 3, 31}, 60, 5, 5, 6},
+      {{1941, 4, 1}, 60, 5, 5, 4},
+      {{1941, 1, 15}, 55.1f, 5, 5, 6},
+      {{1941, 1, 15}, 55, 5, 5, 4},
+      {{1941, 1, 15}, -60, 5, 5, 4},
+      // Set shallower than 3 m, or than 4 m in rough weather.
+      {{1941, 7, 1}, 60, 2.9f, 5, 8},
+      {{1941, 7, 1}, 60, 3, 5, 4},
+      {{1941, 7, 1}, 60, 2.9999998f, 5, 4},  // 3 m, as the game's sums can give it
+      {{1941, 7, 1}, 60, 3, 10.1f, 8},
+      {{1941, 7, 1}, 60, 3, 10, 4},
+      {{1941, 7, 1}, 60, 3.9f, 15, 8},
+      {{1941, 7, 1}, 60, 4, 15, 4},
+      {{1941, 7, 1}, 60, 2, 15, 8},  // doubled once, not twice
+      // Both.
+      {{1941, 1, 15}, 60, 2.9f, 5, 12},
+      {{1941, 1, 15}, 60, 3.9f, 15, 12},
+  };
+  for (const SurfaceCase& c : cases) {
+    CAPTURE(c.date.year);
+    CAPTURE(c.date.month);
+    CAPTURE(c.date.day);
+    CAPTURE(c.latitude_deg);
+    CAPTURE(c.set_depth_m);
+    CAPTURE(c.wind_ms);
+    for (const TorpedoType type : {TorpedoType::T1, TorpedoType::Fat1, TorpedoType::Lut1,
+                                   TorpedoType::T2, TorpedoType::T3, TorpedoType::Fat2,
+                                   TorpedoType::Lut2})
+      CHECK(surface_chance(surface_shot(type, c)).pct == doctest::Approx(c.pct));
+    // Flat rates, whatever the season, the depth and the weather.
+    for (const TorpedoType type : {TorpedoType::T4, TorpedoType::T5, TorpedoType::T11})
+      CHECK(surface_chance(surface_shot(type, c)).pct == doctest::Approx(0.3));
+    CHECK(surface_chance(surface_shot(TorpedoType::T7, c)).pct == doctest::Approx(4));
+  }
+}
+
+TEST_CASE("surface runner: at most 12% before the player's rate, which comes on top") {
+  const SurfaceCase worst = {{1941, 1, 15}, 60, 2, 15, 12};
+  const tf::ShotInputs in = surface_shot(TorpedoType::T1, worst);
+  tf::Rates rates;
+  rates.surface_runner_winter = 9;
+  CHECK(surface_chance(in, rates).pct == doctest::Approx(12));
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 3;
+  CHECK(chance_of(order(s, 1, 1, in), LaunchFault::SurfaceRunner) == doctest::Approx(36));
+}
+
+TEST_CASE("surface runner: the trace says which rules changed the chance") {
+  const auto why = [](const SurfaceCase& c) {
+    return surface_chance(surface_shot(TorpedoType::T1, c)).why;
+  };
+  CHECK(why({{1941, 7, 1}, 60, 5, 15}) == "");
+  CHECK(why({{1941, 1, 1}, 60, 5, 5}) == "winter north of 55 N 6%");
+  CHECK(why({{1941, 7, 1}, 60, 2.5f, 5}) == "doubled (set 2.5 m) = 8%");
+  CHECK(why({{1939, 12, 9}, 58.3f, 3.5f, 12}) ==
+        "winter north of 55 N 6%, doubled (set 3.5 m, rough) = 12%");
 }
 
 // -- duds --------------------------------------------------------------------
@@ -622,6 +927,9 @@ struct Torpedo {
     double t_s;
   };
   std::vector<Written> writes;
+  float dive_limit_deg = 3;
+  float stuck_at_m = -100;  // it goes to this depth whatever it is steered to
+  std::vector<tf::TraceRow> rows;
 
   explicit Torpedo(const tf::Plan& p, float set_depth_m = 4) : plan(p) {
     t.depth_m = 1;
@@ -637,11 +945,14 @@ struct Torpedo {
     const tf::TorpedoState before = t;
     const bool first = !run.launched;
     const double t_s = run.t_s;
-    for (const tf::Write& w : tf::step(1, plan, run, t, dt_s).writes) {
+    const tf::StepResult r = tf::step(1, plan, run, t, dt_s);
+    rows.insert(rows.end(), r.rows.begin(), r.rows.end());
+    for (const tf::Write& w : r.writes) {
       if (!first) writes.push_back({w, before, t_s});
       if (!obeys) continue;
       if (w.field == tf::Field::RangeM) t.range_m = w.value;
       if (w.field == tf::Field::SetDepthM) t.set_depth_m = w.value;
+      if (w.field == tf::Field::DiveLimitDeg) dive_limit_deg = w.value;
       if (w.field == tf::Field::CourseDeg) t.course_deg = w.value;
       if (w.field == tf::Field::TurnRadiusM) turn_radius_m = w.value;
     }
@@ -688,9 +999,10 @@ struct Torpedo {
 
  private:
   void move() {
-    const float step_m = 15.4f * dt_s, to_go = t.set_depth_m - t.depth_m;
+    const float to = stuck_at_m > -100 ? stuck_at_m : t.set_depth_m;
+    const float step_m = 15.4f * dt_s, to_go = to - t.depth_m;
     t.run_m += step_m;
-    t.depth_m += step_m * 0.0523f * (to_go > 10 ? 1 : to_go < -10 ? -1 : to_go / 10);
+    t.depth_m += step_m * 0.01745f * dive_limit_deg * (to_go > 10 ? 1 : to_go < -10 ? -1 : to_go / 10);
     const float turn = t.course_deg - t.yaw_deg;
     const float most = step_m / turn_radius_m * 57.29578f;
     if (t.run_m > 10) t.yaw_deg += turn > most ? most : turn < -most ? -most : turn;
@@ -1014,18 +1326,20 @@ TEST_CASE("erratic run: it begins at 50 m, or once the first turn is finished") 
   CHECK(turning.writes.at(0).at.run_m > 100);
 }
 
-TEST_CASE("erratic run, hunting: 1 to 2.5 m either side of the depth it was set to") {
+TEST_CASE("erratic run, hunting: 1 to 2.5 m either side of its depth, the depth error included") {
   Spread swing;
   for (int shot = 1; shot <= 100; ++shot) {
     CAPTURE(shot);
-    Torpedo t(forced_plan("erratic_run:hunt", shot), 8);
+    const tf::Plan plan = forced_plan("erratic_run:hunt", shot);
+    const float centre = 8 + plan.depth_error_m;
+    Torpedo t(plan, 8);
     t.go(600);
     Spread depth;
     while (t.t.run_m < 2500) {
       t.go(t.t.run_m + 5);
       depth.add(t.t.depth_m);
     }
-    CHECK((depth.low + depth.high) / 2 == doctest::Approx(8).epsilon(0.02));
+    CHECK((depth.low + depth.high) / 2 == doctest::Approx(centre).epsilon(0.02));
     swing.add((depth.high - depth.low) / 2);
     CHECK(ok(t.end(3)));
   }
@@ -1033,20 +1347,56 @@ TEST_CASE("erratic run, hunting: 1 to 2.5 m either side of the depth it was set 
   CHECK(swing.high == doctest::Approx(2.5).epsilon(0.05));
 }
 
+TEST_CASE("self-check: an erratic run that hunts about its set depth, without its depth error") {
+  tf::ShotInputs in = shot_of(TorpedoType::T2);
+  in.date = {1940, 1, 1};  // up to 2.7 m too deep
+  tf::Forced hunt;
+  REQUIRE(tf::add_fault_named("erratic_run:hunt", hunt));
+  int large = 0;
+  for (int shot = 1; shot <= 40; ++shot) {
+    tf::Plan plan = tf::order_shot(tf::kDefaultSettings, 1, shot, in, &hunt);
+    if (plan.depth_error_m < 2.2f) continue;
+    ++large;
+    CAPTURE(shot);
+    Torpedo t(plan, 8);
+    t.go(1000);
+    CHECK(t.run.check.expected.depth_m == t.run.hunt.centre_m);
+    CHECK(t.run.steers_to_m == t.run.hunt.centre_m);
+    CHECK(t.run.hunt.centre_m == doctest::Approx(8 + plan.depth_error_m));
+    // As far up as a swing about 8 m would take it.
+    t.t.depth_m = 8 - t.run.hunt.swing_m;
+    CHECK(mismatch(t.go(1010).end(3000), "was planned"));
+  }
+  CHECK(large > 0);
+}
+
+TEST_CASE("self-check: h.sie's 25 m still shows when the torpedo hunts or circles") {
+  for (const char* fault : {"erratic_run:hunt", "erratic_run:both", "circular_run:at_once"}) {
+    CAPTURE(fault);
+    CHECK(mismatch(Torpedo(forced_plan(fault, 1), 25).go(2000).end(3000), "was planned"));
+  }
+}
+
 TEST_CASE("erratic run, hunting: a shallow one stays half a metre under the surface") {
+  int held_down = 0;
   for (int shot = 1; shot <= 100; ++shot) {
     CAPTURE(shot);
-    Torpedo t(forced_plan("erratic_run:hunt", shot), 1);
+    const tf::Plan plan = forced_plan("erratic_run:hunt", shot);
+    Torpedo t(plan, 1);
     t.go(600);
     Spread depth;
     while (t.t.run_m < 2500) {
       t.go(t.t.run_m + 5);
       depth.add(t.t.depth_m);
     }
-    CHECK(depth.low == doctest::Approx(0.5).epsilon(0.2));
+    // The depth error doesn't lift it above 1 m, but can take it deep enough to swing freely.
+    const float highest = 1 + std::max(0.0f, plan.depth_error_m) - t.run.hunt.swing_m;
+    held_down += highest < 0.5f;
+    CHECK(depth.low == doctest::Approx(std::max(0.5f, highest)).epsilon(0.2));
     CHECK(depth.high - depth.low > 1.9);
     CHECK(ok(t.end(3)));
   }
+  CHECK(held_down > 50);
 }
 
 TEST_CASE("erratic run, snaking: 5 to 15 degrees either side, 8 to 20 s a leg, the first one half") {
@@ -1085,7 +1435,8 @@ TEST_CASE("self-check: an erratic run that doesn't hunt or snake is a mismatch")
       CHECK(mismatch(stubborn.go_to_range().end(3000), "planned"));
     }
     Torpedo deep(forced_plan("erratic_run:hunt", shot));
-    deep.go(700).t.depth_m = 9;  // set 4 m, and swinging 2.5 m at the most
+    // Set 4 m, with an error of 1.5 m and swinging 2.5 m at the most.
+    deep.go(700).t.depth_m = 11;
     CHECK(mismatch(deep.go(710).end(3000), "was planned"));
   }
   Torpedo climbing(forced_plan("erratic_run:hunt", 1));
@@ -1096,6 +1447,7 @@ TEST_CASE("self-check: an erratic run that doesn't hunt or snake is a mismatch")
 TEST_CASE("erratic run: the trace says how it swings") {
   const auto detail_of = [](const char* fault) {
     tf::Plan plan = forced_plan(fault, 1);
+    plan.depth_error_m = 0;
     tf::RunState run;
     tf::TorpedoState t = at(0, 30, 6);
     t.set_depth_m = 6;
@@ -1109,6 +1461,178 @@ TEST_CASE("erratic run: the trace says how it swings") {
   CHECK(snake.find(" degrees either side, ") != std::string::npos);
   CHECK(snake.find(" s a leg, from 60 m of run") != std::string::npos);
   CHECK(both.find(" m either side of 6.0 m, and ") != std::string::npos);
+}
+
+// -- depth: surface runners: what they do ------------------------------------
+
+namespace {
+
+tf::Plan surface_runner(const char* form, int shot = 1) {
+  tf::Forced f;
+  REQUIRE(tf::add_fault_named(std::string("surface_runner:") + form, f));
+  return tf::order_shot(tf::kDefaultSettings, 1, shot, shot_of(TorpedoType::T2), &f);
+}
+int count(const std::vector<tf::TraceRow>& rows, const std::string& what) {
+  int n = 0;
+  for (const tf::TraceRow& r : rows) n += r.detail.find(what) != std::string::npos;
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("surface runners: half run flat, half leap") {
+  int leapers = 0, all = 0;
+  tf::Settings s = tf::kDefaultSettings;
+  s.multiplier = 5;
+  const int leap = surface_runner("leap").form;
+  for (int shot = 1; shot <= 20000; ++shot) {
+    const tf::Plan plan = order(s, 1, shot, shot_of(TorpedoType::T2));
+    if (plan.launch != LaunchFault::SurfaceRunner) continue;
+    ++all;
+    leapers += plan.form == leap;
+  }
+  CHECK(all > 3000);
+  CHECK(100.0 * leapers / all == doctest::Approx(50).epsilon(0.05));
+}
+
+TEST_CASE("a flat surface runner steers to the surface and stays there, without its depth error") {
+  const tf::Plan plan = surface_runner("flat");
+  CHECK(plan.depth_error_m == 0);
+  CHECK(row_of(tf::order_rows(1, 1, shot_of(TorpedoType::T2), plan), "standing", "depth_error")
+            .detail.find("ignored by a surface runner") != std::string::npos);
+  Torpedo t(plan);
+  t.go(1);
+  CHECK(t.t.set_depth_m == 0);
+  CHECK(t.dive_limit_deg == 3);  // the game's own
+  t.go(3000);
+  CHECK(t.t.set_depth_m == 0);
+  CHECK(t.dive_limit_deg == 3);
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("a leaper leaves the water 1 to 3 times, then dives to 10-15 m and stays there") {
+  int with[4] = {};
+  float least = 100, most = 0;
+  for (int shot = 1; shot <= 100; ++shot) {
+    CAPTURE(shot);
+    Torpedo t(surface_runner("leap", shot));
+    t.t.range_m = 1200;
+    t.go(1);
+    REQUIRE(t.dive_limit_deg == 12);
+    int leaps = 0;
+    bool out = false;
+    while (t.t.run_m < 1100) {
+      t.go(t.t.run_m + 0.1f);
+      if (t.t.depth_m < -0.2f && !out) ++leaps;
+      // Between two leaps it goes down to 5 m.
+      if (t.t.depth_m > 5) out = false;
+      if (t.t.depth_m < -0.2f) out = true;
+    }
+    REQUIRE(leaps >= 1);
+    REQUIRE(leaps <= 3);
+    ++with[leaps];
+    CHECK(count(t.rows, "leaves the water") == leaps);
+    CHECK(t.dive_limit_deg == 12);
+    CHECK(t.t.depth_m == doctest::Approx(t.t.set_depth_m).epsilon(0.02));
+    least = std::min(least, t.t.set_depth_m);
+    most = std::max(most, t.t.set_depth_m);
+    CHECK(ok(t.go_to_range().end(3000)));
+  }
+  for (const int leaps : {1, 2, 3}) CHECK(with[leaps] > 20);
+  CHECK(least >= 10);
+  CHECK(least < 10.4f);
+  CHECK(most <= 15);
+  CHECK(most > 14.6f);
+}
+
+TEST_CASE("a tube that a wave leaves above the water is no leap") {
+  Torpedo t(surface_runner("leap"));
+  t.t.depth_m = -0.5f;
+  t.go(40);  // too soon to have been down and up again
+  CHECK(count(t.rows, "leaves the water") == 0);
+  t.go(1000);
+  CHECK(count(t.rows, "leaves the water") >= 1);
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("both kinds of surface runner ignore the depth error, large or small") {
+  for (const char* form : {"flat", "leap"}) {
+    CAPTURE(form);
+    for (int shot = 1; shot <= 50; ++shot) {
+      const tf::Plan plan = surface_runner(form, shot);
+      Torpedo with(plan);
+      tf::Settings no_error = tf::kDefaultSettings;
+      no_error.depth = 0;
+      tf::Forced f;
+      REQUIRE(tf::add_fault_named(std::string("surface_runner:") + form, f));
+      Torpedo without(tf::order_shot(no_error, 1, shot, shot_of(TorpedoType::T2), &f));
+      with.go(1500);
+      without.go(1500);
+      CHECK(with.t.set_depth_m == without.t.set_depth_m);
+      CHECK(with.t.depth_m == without.t.depth_m);
+      CHECK(count(with.rows, "steers to") == 0);
+    }
+  }
+}
+
+TEST_CASE("only a leaper gets another dive limit") {
+  tf::Plan flat = surface_runner("flat"), leap = surface_runner("leap"), deep, dead;
+  deep.launch = LaunchFault::TooDeep;
+  dead.launch = LaunchFault::DeadTorpedo;
+  for (const tf::Plan* p : {&flat, &deep, &dead}) {
+    tf::RunState run;
+    CHECK(written(tf::step(1, *p, run, at(0, 30, 1), 0.05f), tf::Field::DiveLimitDeg) == -1);
+  }
+  tf::RunState run;
+  CHECK(written(tf::step(1, leap, run, at(0, 30, 1), 0.05f), tf::Field::DiveLimitDeg) == 12);
+}
+
+TEST_CASE("self-check: a surface runner that doesn't come up, leap or dive again is not ok") {
+  for (const char* form : {"flat", "leap"}) {
+    CAPTURE(form);
+    Torpedo deep(surface_runner(form));
+    deep.t.depth_m = deep.stuck_at_m = 25;  // as in h.sie's fake failure
+    CHECK(mismatch(deep.go_to_range().end(3000), "0.0 m was planned"));
+  }
+  Torpedo never(surface_runner("leap"));
+  never.stuck_at_m = 1;
+  CHECK(mismatch(never.go_to_range().end(3000), "leap"));
+  // It can hit a ship before that.
+  Torpedo hits(surface_runner("leap"));
+  CHECK(ok(hits.go(20).end(8)));
+  Torpedo stays_up(surface_runner("leap"));
+  while (!count(stays_up.rows, "for good")) stays_up.go(stays_up.t.run_m + 0.1f);
+  stays_up.stuck_at_m = 2;
+  CHECK(mismatch(stays_up.go_to_range().end(3000), "was planned"));
+}
+
+TEST_CASE("self-check: a leaper that rises 2 m more after its last leap has begun is ok") {
+  Torpedo t(surface_runner("leap"));
+  while (!count(t.rows, "for good")) t.go(t.t.run_m + 0.1f);
+  t.go(t.t.run_m + 1);
+  t.t.depth_m = -2.2f;  // it was still climbing steeply
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("self-check: a surface runner in rough sea is ok down to about 4 m") {
+  Torpedo t(surface_runner("flat"));
+  t.go(500);
+  t.stuck_at_m = 4;
+  CHECK(ok(t.go_to_range().end(3000)));
+}
+
+TEST_CASE("self-check: a deeper torpedo with its depth error is ok; one that keeps its depth is not") {
+  tf::Forced f;
+  f.launch = LaunchFault::TooDeep;
+  tf::ShotInputs in = shot_of(TorpedoType::T2);
+  in.date = {1940, 1, 1};  // an error of 0 or more
+  const tf::Plan plan = tf::order_shot(tf::kDefaultSettings, 1, 1, in, &f);
+  CHECK(ok(Torpedo(plan).go_to_range().end(3000)));
+  Torpedo stays(plan);
+  stays.stuck_at_m = 4;
+  CHECK(mismatch(stays.go_to_range().end(3000), "was planned"));
+  // h.sie's 25 m still shows with a depth error on top.
+  CHECK(mismatch(Torpedo(plan, 25).go(600).end(3000), "was planned"));
 }
 
 // -- the forms of a launch fault ---------------------------------------------
@@ -1312,6 +1836,46 @@ TEST_CASE("the keys of the course faults and the erratic run") {
   }
 }
 
+TEST_CASE("the surface runner and too deep keys each change their own chance") {
+  const std::string keys[] = {"surface_runner_early",  "surface_runner_late",
+                              "surface_runner_winter", "surface_runner_homing",
+                              "surface_runner_t4",     "too_deep_late",
+                              "too_deep_late_1942"};
+  const struct {
+    const char* key;
+    LaunchFault fault;
+    TorpedoType type;
+    tf::Date date;
+    float latitude_deg;
+  } shots[] = {
+      {"surface_runner_early", LaunchFault::SurfaceRunner, TorpedoType::T1, {1939, 10, 1}, 60},
+      {"surface_runner_late", LaunchFault::SurfaceRunner, TorpedoType::T2, {1941, 7, 1}, 60},
+      {"surface_runner_late", LaunchFault::SurfaceRunner, TorpedoType::T7, {1940, 1, 1}, 60},
+      {"surface_runner_winter", LaunchFault::SurfaceRunner, TorpedoType::T1, {1940, 1, 1}, 60},
+      {"surface_runner_winter", LaunchFault::SurfaceRunner, TorpedoType::T2, {1942, 1, 1}, 60},
+      {"surface_runner_homing", LaunchFault::SurfaceRunner, TorpedoType::T5, {1944, 1, 1}, 60},
+      {"surface_runner_homing", LaunchFault::SurfaceRunner, TorpedoType::T11, {1944, 1, 1}, 60},
+      {"surface_runner_t4", LaunchFault::SurfaceRunner, TorpedoType::T4, {1943, 1, 1}, 60},
+      {"too_deep_late", LaunchFault::TooDeep, TorpedoType::T2, {1942, 1, 31}, 60},
+      {"too_deep_late_1942", LaunchFault::TooDeep, TorpedoType::T2, {1942, 2, 1}, 60},
+  };
+  for (const std::string& key : keys) {
+    const tf::ParsedText p = tf::parse_text_file("[Rates]\n" + key + "=2.5\n");
+    CHECK(p.notes.empty());
+    for (const auto& s : shots) {
+      CAPTURE(key);
+      CAPTURE(s.key);
+      tf::ShotInputs in = shot_of(s.type);
+      in.date = s.date;
+      in.latitude_deg = s.latitude_deg;
+      in.set_depth_m = 5;
+      const double pct = chance_of(
+          tf::order_shot(tf::kDefaultSettings, 1, 1, in, nullptr, p.options.rates), s.fault);
+      CHECK((pct == 2.5) == (key == s.key));
+    }
+  }
+}
+
 TEST_CASE("the dud keys, one per band; the rates need no trace") {
   const tf::ParsedText p = tf::parse_text_file(
       "[Rates]\ndud_early_below_10=90\ndud_early_10_21=80\ndud_early_21_50=70\n"
@@ -1449,6 +2013,10 @@ tf::Shot sample_shot() {
   s.in.wind_ms = 12;
   s.in.latitude_deg = 58.3f;
   s.plan = order(tf::kDefaultSettings, 1, 4, s.in);
+  // Only this fault, so that the block doesn't change with the ones added later.
+  s.plan.chances = {{LaunchFault::DeadTorpedo, 3}};
+  s.plan.standing.clear();
+  s.plan.depth_error_m = 0;
   s.plan.rolled = 1.12;
   s.plan.launch = LaunchFault::DeadTorpedo;
   s.plan.dud_rolled = 8.9;

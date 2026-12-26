@@ -40,6 +40,10 @@ using Forms = std::array<Form, kMaxForms>;  // unused ones at the end have no pa
 int form_at(const Forms& forms, double rolled_pct);
 int form_named(const Forms& forms, const std::string& name);
 
+// Rolled for this shot, evenly spread from `low` to `high`. The same purpose always
+// gives the same value.
+float rolled_between(const Plan& plan, const char* purpose, float low, float high);
+
 // One step, as a fault sees it.
 struct Moment {
   const Plan& plan;
@@ -49,6 +53,12 @@ struct Moment {
   bool first;     // the torpedo has just been launched
 
   void write(Field field, float value) { out.writes.push_back({field, value}); }
+  // From now on it steers to this depth, and the self-check expects it there, give or
+  // take the tolerance.
+  void go_to_depth(float depth_m, float tolerance_m = kDepthTolerance);
+  // From now on it steers this much deeper than it did; less than 0 = shallower,
+  // but never above 1 m. Returns the change, which that limit can have made smaller.
+  float go_deeper(float by_m);
   // A row for the trace: what the fault has just done.
   void did(const char* name, const std::string& detail);
 };
@@ -68,12 +78,19 @@ extern const LaunchFaultRule kCircularRun;
 extern const LaunchFaultRule kTurnsBack;
 extern const LaunchFaultRule kVeersOff;
 extern const LaunchFaultRule kErraticRun;
+extern const LaunchFaultRule kSurfaceRunner;
+extern const LaunchFaultRule kTooDeep;
 extern const LaunchFaultRule kDeadTorpedo;
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
-bool is_g7a(TorpedoType type);  // T I, FAT I, LUT I
+bool is_g7a(TorpedoType type);  // T I, FAT I and LUT I
+// A G7a on the fastest of its three speeds, 44 knots.
+bool g7a_fast(const ShotInputs& in);
+
+// Dates that rates change on: whether it is that day or later.
+bool from(const Date& date, int year, int month, int day);
 
 }  // namespace torpedo_faults
 }  // namespace ape

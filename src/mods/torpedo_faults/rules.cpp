@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
+#include "mods/torpedo_faults/standing_errors.hpp"
 
 namespace ape {
 namespace torpedo_faults {
@@ -22,7 +23,7 @@ bool runs_straight(TorpedoType t) {
 
 // "Early" in the rate tables: up to 31 May 1940.
 bool early(const Date& d) {
-  return std::tie(d.year, d.month, d.day) < std::make_tuple(1940, 6, 1);
+  return !from(d, 1940, 6, 1);
 }
 
 // Every chance goes through here with its fault's group, so the player's rate and
@@ -34,7 +35,7 @@ double with_settings(double pct, const Settings& s, std::uint32_t Settings::*gro
 
 // The Launch Faults, in the order their shares of the roll are laid out.
 constexpr const LaunchFaultRule* kLaunchFaults[] = {
-    &kCircularRun, &kTurnsBack, &kVeersOff, &kErraticRun, &kDeadTorpedo,
+    &kCircularRun, &kTurnsBack, &kVeersOff, &kErraticRun, &kSurfaceRunner, &kTooDeep, &kDeadTorpedo,
 };
 
 const LaunchFaultRule* rule_of(LaunchFault fault) {
@@ -117,6 +118,19 @@ const char* name_of(LaunchFault fault) {
   return r ? r->name : "none";
 }
 
+bool is_g7a(TorpedoType t) {
+  return t == TorpedoType::T1 || t == TorpedoType::Fat1 || t == TorpedoType::Lut1;
+}
+
+bool g7a_fast(const ShotInputs& in) {
+  constexpr float kAboveMiddleSpeed = 42;  // which is 40 knots
+  return is_g7a(in.type) && in.speed_kn > kAboveMiddleSpeed;
+}
+
+bool from(const Date& d, int year, int month, int day) {
+  return std::tie(d.year, d.month, d.day) >= std::tie(year, month, day);
+}
+
 Column column_of(const ShotInputs& in) {
   switch (in.type) {
     case TorpedoType::T5:
@@ -125,10 +139,6 @@ Column column_of(const ShotInputs& in) {
     case TorpedoType::T7: return Column::Late;
     default: return early(in.date) ? Column::Early : Column::Late;
   }
-}
-
-bool is_g7a(TorpedoType t) {
-  return t == TorpedoType::T1 || t == TorpedoType::Fat1 || t == TorpedoType::Lut1;
 }
 
 int form_at(const Forms& forms, double rolled_pct) {
@@ -146,6 +156,29 @@ int form_named(const Forms& forms, const std::string& name) {
   for (int i = 0; i < kMaxForms; ++i)
     if (forms[i].parts && name == forms[i].name) return i;
   return -1;
+}
+
+float rolled_between(const Plan& plan, const char* purpose, float low, float high) {
+  return low + (high - low) * static_cast<float>(roll_pct(plan.seed, plan.shot, purpose) / 100);
+}
+
+void Moment::go_to_depth(float depth_m, float tolerance_m) {
+  run.steers_to_m = depth_m;
+  run.check.expected.depth_m = depth_m;
+  run.check.expected.depth_tolerance_m = tolerance_m;
+  write(Field::SetDepthM, depth_m);
+}
+
+float Moment::go_deeper(float by_m) {
+  constexpr float kShallowest = 1;
+  // The self-check can expect another depth than the torpedo's own, when something
+  // else has changed that. Then the difference has to stay.
+  const std::optional<float> expected = run.check.expected.depth_m;
+  const float before = run.steers_to_m;
+  if (by_m < 0) by_m = std::min(0.0f, std::max(by_m, kShallowest - before));
+  go_to_depth(before + by_m);
+  if (expected) run.check.expected.depth_m = *expected + by_m;
+  return by_m;
 }
 
 void Moment::did(const char* name, const std::string& detail) {
@@ -238,6 +271,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
                     ? forced->form
                     : form_at(r->forms, roll_pct(seed, shot, purpose.c_str()));
   }
+  order_depth_error(settings, in, plan);
   return plan;
 }
 
@@ -326,9 +360,11 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
     out.writes.push_back({Field::FailsBelowDeg, plan.fails_below_deg});
     out.writes.push_back({Field::StockWaveSensitivity, 0});
     start_check(plan, now, run.check);
+    run.steers_to_m = now.set_depth_m;
     r.name = "launched";
     r.detail = where(now);
     out.rows.push_back(r);
+    start_depth_error(moment);
     if (fault) fault->step(moment);
   } else {
     check_step(run, now);
