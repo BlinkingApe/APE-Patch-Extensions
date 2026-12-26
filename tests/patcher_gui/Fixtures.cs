@@ -59,6 +59,14 @@ namespace ApePatcher.Tests
             return Path.Combine(RepoRoot(), @"tests\patcher_gui\fixtures\en_menu.txt");
         }
 
+        /// <summary>The ape.act the released v1.15 patcher deployed when given the
+        /// depth-stress values RuntimeFeaturesTests expects: from before ape.act had
+        /// feature flags.</summary>
+        public static string ReleasedApeAct()
+        {
+            return Path.Combine(RepoRoot(), @"tests\patcher_gui\fixtures\ape-v1.15.act");
+        }
+
         public static string Latin1(byte[] bytes)
         {
             return System.Text.Encoding.GetEncoding(28591).GetString(bytes);
@@ -106,7 +114,7 @@ namespace ApePatcher.Tests
             public byte[] ApeActTemplate()
             {
                 if (Template != null) return Template;
-                byte[] t = DepthStress.EmbeddedTemplate();
+                byte[] t = ApeAct.EmbeddedTemplate();
                 if (t == null) throw new Exception("The test binary was built without ape.act.");
                 return t;
             }

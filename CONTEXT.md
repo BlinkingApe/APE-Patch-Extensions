@@ -44,6 +44,26 @@ _Avoid_: "electrical engine damage" (damage is stock's, from hits); "electric-en
 The chief engineer's message "Water in the motor room, sir! Pump it out or stop the motors!", spoken once when the electric engine room's water reaches 5 points below the player's flooding threshold (15 % by default) while the machine telegraph is not at stop. APE borrows stock's own flooding report for it and puts the original text back. Off when motor damage is 0. See ticket 35.
 _Avoid_: "alarm" (stock's "We have flooding, sir!" is the report it borrows)
 
+**Torpedo Fault**:
+Any way a fired torpedo departs from its orders. A miss from bad aim is not one. The feature that adds them is shown to players as "Torpedo faults". See `.scratch/torpedo-faults/PRD.md`.
+_Avoid_: "dud" for faults in general, although the game's "Dud torpedoes" option uses it that way
+
+**Dud**:
+A torpedo that hits its target and does not explode. Only that, so it is one kind of Torpedo Fault.
+
+**Standing Error**:
+A Torpedo Fault that every torpedo it applies to has, in some measure, such as running deeper than set.
+
+**Launch Fault**:
+A Torpedo Fault settled when the shot is ordered. A torpedo has at most one. It may show later in the run.
+
+**Situational Fault**:
+A Torpedo Fault that can only happen once the torpedo reaches a certain point, such as a hit or the end of its range. A Dud is one.
+
+**Fault Trace**:
+The testing record of one shot: every chance, roll and outcome. Off by default.
+_Avoid_: "log" (that is `ape_act.log`)
+
 **AOB pattern scan** (array-of-bytes scan):
 Resolving an address at runtime by searching loaded process memory for a byte signature (with wildcards for bytes expected to vary), rather than trusting a fixed offset found once and hardcoded. `ape.act` uses it to anchor the pointer chains it follows to the live values it reads/writes (player boat, depth, hull HP, mission clock, and per-feature values like the diesel/electric-engine damage floats). Since stock sh3.exe never moves, the payoff is self-verification: a patch that shifts an anchor makes the scan miss, and APE fails inert rather than misreading.
 _Avoid_: "hardcoded offset" for `ape.act`'s runtime anchors — the alternative it deliberately avoids. Not a project-wide rule: the GUI patcher's static file edits legitimately use fixed offsets, verified per-site by context bytes at write time rather than a whole-file identity check (ADR-0007, narrowed by ADR-0009).

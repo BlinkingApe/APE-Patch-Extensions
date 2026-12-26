@@ -1,5 +1,21 @@
 # ape.act-owned constants live in a marked struct inside a patcher-deployed ape.act, not a config file
 
+> **Status note (2026-12-26): `ape.act` serves two features, depth stress and torpedo faults**
+> (`.scratch/torpedo-faults/PRD.md`), so its being deployed no longer says which is on. A second
+> marked struct (`src/core/feature_flags.hpp`, marker `APEFEAT1`, 20 bytes) holds one on/off flag
+> per feature and nothing else; each feature's settings stay in its own struct, as decided below.
+> The depth-stress struct and its version are unchanged, because raising the version would make older
+> files unreadable. An `ape.act` without the flags is from v1.15 or earlier and reads back as depth
+> stress on, torpedo faults off. The patcher deploys the file while either flag is wanted and
+> deletes it when neither is; a feature that is off keeps the template's defaults. The manifest
+> records every struct's offset.
+>
+> **Exception: torpedo faults will read an optional text file**, `ape-torpedoes.ini` in the game
+> folder. It holds individual fault rates for modders, and a trace and forced faults for testers. That
+> is dozens of numbers the patcher's window has no place for, and nobody should have to rebuild APE to
+> tune or test them. Player settings still live in the marked struct only: the patcher never
+> creates, reads or mentions the file, and without it every value is the built-in one.
+
 > **Status note (2026-11-25): the `ape.act` half is implemented, for depth stress**
 > (`.scratch/depth-pressure-stress/`, ticket 21). Crush-depth damage was dropped (ADR-0008);
 > depth stress is the first mod with a struct. `ape.act` carries it in `.data`

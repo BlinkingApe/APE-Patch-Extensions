@@ -47,19 +47,22 @@ add_library(depth_stress_core STATIC
 target_include_directories(depth_stress_core PUBLIC src)
 
 # --- ape.act: the injected module (PE32 DLL, `.act` extension) -----------
-# DllMain verifies the depth-stress constants struct (ADR-0006) and starts one
-# background thread that reads game memory, steps and writes; nothing is
-# hooked (ADR-0001).
+# DllMain verifies the feature flags and the depth-stress constants struct
+# (ADR-0006) and starts a background thread, which starts each feature that is
+# on. Depth stress reads game memory, steps and writes; nothing is hooked
+# (ADR-0001).
 add_library(ape_act SHARED
   src/ape_act/dllmain.cpp
   src/ape_act/depth_stress_constants.cpp
+  src/ape_act/feature_flags.cpp
   src/ape_act/game_memory.cpp
+  src/ape_act/torpedo_faults.cpp
 )
 target_include_directories(ape_act PRIVATE src)
 target_link_libraries(ape_act PRIVATE depth_stress_core)
 
 # The Release ape.act is the patcher's template (ADR-0006), so a Release build
-# records its constants struct's file offset in the manifest. A Debug build
+# records its marked structs' file offsets in the manifest. A Debug build
 # lays the file out differently and leaves the manifest alone.
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
   find_package(Python3 COMPONENTS Interpreter)
@@ -68,7 +71,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
       COMMAND Python3::Interpreter
               "${CMAKE_SOURCE_DIR}/tools/re-static/gen_manifest.py"
               --ape-act "$<TARGET_FILE:ape_act>"
-      COMMENT "Recording ape.act's constants struct offset in the manifest"
+      COMMENT "Recording ape.act's struct offsets in the manifest"
       VERBATIM)
   else()
     message(WARNING "No Python 3: the manifest's ape.act offsets won't be "
@@ -82,10 +85,11 @@ set_target_properties(ape_act PROPERTIES
 )
 
 # --- Tests ----------------------------------------------------------------
-# Seam 1: the pure depth-stress code, under vendored doctest.
+# Seam 1: the pure code, under vendored doctest.
 enable_testing()
 add_executable(ape_tests
   tests/depth_stress_test.cpp
+  tests/feature_flags_test.cpp
   tests/flooding_warning_test.cpp
 )
 target_link_libraries(ape_tests PRIVATE depth_stress_core)

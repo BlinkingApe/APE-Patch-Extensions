@@ -72,7 +72,7 @@ namespace ApePatcher.Tests
             // An install where an earlier APE deployed ape.act before it knew to add
             // the cave: opening and applying, changing nothing else, fixes it.
             Fixtures.Install fx = Fixtures.KcShaped();
-            File.WriteAllBytes(Path.Combine(fx.Dir, DepthStress.FileName), fx.ApeActTemplate());
+            File.WriteAllBytes(Path.Combine(fx.Dir, ApeAct.FileName), fx.ApeActTemplate());
             PatchSession session = fx.Session();
             Check.True(session.Current.DepthApplied, "depth stress reads as on");
 

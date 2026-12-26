@@ -108,6 +108,10 @@ namespace ApePatcher
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;
 
+        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's other runtime
+        // feature. Off by default, and no settings yet.
+        public bool TorpedoFaultsApplied;
+
         static bool In(double v, double lo, double hi) { return v >= lo && v <= hi; }
 
         public bool Tier2DepthValid { get { return In(Tier2Depth, Tier2DepthMin, Tier2DepthMax); } }

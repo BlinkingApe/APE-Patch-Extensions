@@ -44,16 +44,34 @@ APE_ACT_TEMPLATE = "build/x86-release/ape.act"
 DEPTH_STRESS_MAGIC = b"APEDPTH1"
 DEPTH_STRESS_VERSION = 2  # 2: motor flooding damage replaced wear (ticket 31)
 DEPTH_STRESS_FIELDS = [
-    # (name, offset in the struct, what the patcher writes there)
-    ("tier2_depth_m", 12, "metres"),
-    ("flood_threshold", 16, "flooding threshold % / 100"),
-    ("motor_damage_per_s", 20, "motor damage %/game-s / 100"),
-    ("t1_seep_per_s", 24, "leakage %/min / 6000"),
-    ("t1_hull_mult", 28, "multiplier"),
-    ("t2_seep_per_s", 32, "leakage %/min / 6000"),
-    ("t2_hull_mult", 36, "multiplier"),
+    # (name, offset in the struct, type, what the patcher writes there)
+    ("tier2_depth_m", 12, "f32", "metres"),
+    ("flood_threshold", 16, "f32", "flooding threshold % / 100"),
+    ("motor_damage_per_s", 20, "f32", "motor damage %/game-s / 100"),
+    ("t1_seep_per_s", 24, "f32", "leakage %/min / 6000"),
+    ("t1_hull_mult", 28, "f32", "multiplier"),
+    ("t2_seep_per_s", 32, "f32", "leakage %/min / 6000"),
+    ("t2_hull_mult", 36, "f32", "multiplier"),
 ]
 DEPTH_STRESS_SIZE = 40
+
+# Which runtime features are on (src/core/feature_flags.hpp), the same kind of
+# contract.
+FEATURE_FLAGS_MAGIC = b"APEFEAT1"
+FEATURE_FLAGS_VERSION = 1
+FEATURE_FLAGS_FIELDS = [
+    ("depth_stress", 12, "u32", "0 off, 1 on"),
+    ("torpedo_faults", 16, "u32", "0 off, 1 on"),
+]
+FEATURE_FLAGS_SIZE = 20
+
+# Every marked struct in ape.act: (id, marker, version, size, fields).
+APE_ACT_STRUCTS = [
+    ("depth-stress", DEPTH_STRESS_MAGIC, DEPTH_STRESS_VERSION,
+     DEPTH_STRESS_SIZE, DEPTH_STRESS_FIELDS),
+    ("feature-flags", FEATURE_FLAGS_MAGIC, FEATURE_FLAGS_VERSION,
+     FEATURE_FLAGS_SIZE, FEATURE_FLAGS_FIELDS),
+]
 
 # h.sie appends .pcode at VA 0x633000 / raw 0x145000 and .pconst at VA 0x63C000 /
 # raw 0x14E000 -- the same delta for both (docs/re-notes/03, sec.1).
@@ -241,45 +259,48 @@ def pe32_sections(blob):
     return sections
 
 
-def locate_depth_stress(blob):
-    """File offset of the depth-stress constants struct in a built ape.act.
+def locate_struct(blob, sid, magic, version, struct_size):
+    """File offset of one marked struct in a built ape.act.
 
     The marker and version together must occur exactly once, inside .data:
-    the bare marker also appears in .rdata, where verify()'s compare keeps
-    its copy, so the marker alone is not enough.
+    the bare marker also appears outside it, where the module's own marker
+    check keeps its copy, so the marker alone is not enough.
     """
     sections = pe32_sections(blob)
-    head = DEPTH_STRESS_MAGIC + struct.pack("<I", DEPTH_STRESS_VERSION)
+    head = magic + struct.pack("<I", version)
     hits = []
     at = blob.find(head)
     while at != -1:
         hits.append(at)
         at = blob.find(head, at + 1)
     if len(hits) != 1:
-        raise ValueError("depth-stress marker+version found %d times, want 1"
-                         % len(hits))
+        raise ValueError("%s marker+version found %d times, want 1"
+                         % (sid, len(hits)))
     at = hits[0]
     for name, ptr, size in sections:
-        if name == ".data" and ptr <= at and at + DEPTH_STRESS_SIZE <= ptr + size:
+        if name == ".data" and ptr <= at and at + struct_size <= ptr + size:
             return at
-    raise ValueError("depth-stress struct at 0x%X is not inside .data" % at)
+    raise ValueError("%s struct at 0x%X is not inside .data" % (sid, at))
 
 
 def ape_act_block(path, previous):
-    """The manifest's ape.act store: where each constants struct sits.
+    """The manifest's ape.act store: where each marked struct sits.
 
-    With the template built, the offset is measured from it. Without it, only
-    the previously recorded offset is carried over (with a warning), so the
+    With the template built, the offsets are measured from it. Without it, only
+    the previously recorded offsets are carried over (with a warning), so the
     sh3.exe half of the manifest can still be regenerated and checked; the
     rest of the block is still rebuilt from this file, so a layout change here
     still shows up as drift.
     """
+    recorded = {s["id"]: s["offset"] for s in (previous or {}).get("structs", [])}
     if os.path.exists(path):
-        offset = locate_depth_stress(open(path, "rb").read())
-    elif previous is not None:
-        print("manifest: %s not built; reusing the recorded ape.act offset, "
+        blob = open(path, "rb").read()
+        offsets = {sid: locate_struct(blob, sid, magic, version, size)
+                   for sid, magic, version, size, _ in APE_ACT_STRUCTS}
+    elif all(s[0] in recorded for s in APE_ACT_STRUCTS):
+        print("manifest: %s not built; reusing the recorded ape.act offsets, "
               "unmeasured" % path, file=sys.stderr)
-        offset = previous["structs"][0]["offset"]
+        offsets = recorded
     else:
         raise ValueError("%s not built and no ape.act offsets recorded; build "
                          "the x86-release preset first" % path)
@@ -287,14 +308,14 @@ def ape_act_block(path, previous):
         "store": "ape.act",
         "template": APE_ACT_TEMPLATE,
         "structs": [{
-            "id": "depth-stress",
-            "offset": offset,
-            "size": DEPTH_STRESS_SIZE,
-            "magic": DEPTH_STRESS_MAGIC.hex(),
-            "version": DEPTH_STRESS_VERSION,
-            "fields": [{"id": n, "at": a, "type": "f32", "note": note}
-                       for n, a, note in DEPTH_STRESS_FIELDS],
-        }],
+            "id": sid,
+            "offset": offsets[sid],
+            "size": size,
+            "magic": magic.hex(),
+            "version": version,
+            "fields": [{"id": n, "at": a, "type": t, "note": note}
+                       for n, a, t, note in fields],
+        } for sid, magic, version, size, fields in APE_ACT_STRUCTS],
     }
 
 

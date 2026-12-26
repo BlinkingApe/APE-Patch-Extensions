@@ -284,7 +284,7 @@ namespace ApePatcher.Tests
             Check.True(DepthStress.Read(fx.ApeActTemplate(), s, defaults), "the template reads");
             PatchSession after = fx.Session();
             Check.True(after.Current.DepthApplied, "ape.act is still there");
-            Check.Equal(-1, DepthStress.Locate(File.ReadAllBytes(ApeActOf(fx)), s), "no single struct");
+            Check.Equal(-1, ApeAct.Locate(File.ReadAllBytes(ApeActOf(fx)), s), "no single struct");
             Check.Equal(defaults.Tier2Depth, after.Current.Tier2Depth,
                 "neither copy is trusted: the template's tier-2 depth is shown");
         }

@@ -1,15 +1,19 @@
 // ape.act entry point: the loader (PRD Modules).
 //
-// DllMain copies the depth-stress constants struct out of ape.act's own .data
-// and checks its marker and version (ADR-0006), a plain memory compare. It
-// then starts one background thread and returns. Nothing else happens under
-// the loader lock: no file I/O, no scanning, no game memory, and no function
-// is hooked (ADR-0001).
+// DllMain copies the marked structs (the feature flags and the depth-stress
+// constants) out of ape.act's own .data and checks their markers and versions
+// (ADR-0006), a plain memory compare. It then starts one background thread and
+// returns. Nothing else happens under the loader lock: no file I/O, no
+// scanning, no game memory, and no function is hooked (ADR-0001).
 //
-// The thread does the logging. On a matching marker it logs the constants,
-// resolves the game-memory anchors and runs the poll loop at about 10 Hz:
-// read a sample, step, write. On a mismatch it logs the reason and returns
-// without ever entering the loop (fail inert).
+// The thread opens the log and starts each feature whose flag is on:
+//   - torpedo faults on a second thread, torpedo_faults::run();
+//   - depth stress on this one. On a matching marker it logs the constants,
+//     resolves the game-memory anchors and runs the poll loop at about 10 Hz:
+//     read a sample, step, write. On a mismatch it logs the reason and returns
+//     without ever entering the loop (fail inert).
+// A feature that refuses to start only ends its own thread's work, so the
+// other one runs on.
 
 #include <windows.h>
 
@@ -17,7 +21,9 @@
 #include <string>
 
 #include "ape_act/depth_stress_constants.hpp"
+#include "ape_act/feature_flags.hpp"
 #include "ape_act/game_memory.hpp"
+#include "ape_act/torpedo_faults.hpp"
 #include "core/log.hpp"
 #include "mods/depth_stress/constants.hpp"
 #include "mods/depth_stress/step.hpp"
@@ -38,6 +44,8 @@ constexpr DWORD kSkipGapMs = 1000;
 std::atomic<bool> g_stop{false};
 
 // Set once in DllMain, before the thread exists, and only read after.
+ape::FeatureFlags g_features{};
+const char* g_features_rejected = "not loaded";
 ds::Constants g_loaded{};
 ds::Verdict g_verdict{false, "not loaded"};
 
@@ -215,19 +223,11 @@ class FloodingWarning {
   std::uint32_t saved_ = 0;
 };
 
-DWORD WINAPI depth_stress_thread(LPVOID module) {
-  // Hold ape.act in memory for the life of the process, so the code this
-  // thread runs can never be unmapped under it (DllMain doesn't wait for it).
-  HMODULE pinned = nullptr;
-  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                         GET_MODULE_HANDLE_EX_FLAG_PIN,
-                     reinterpret_cast<LPCWSTR>(module), &pinned);
-
-  ape::Logger log(game_root() + "\\ape_act.log");
+void run_depth_stress(ape::Logger& log) {
   if (!g_verdict.ok) {
     log.logf("[depth-stress] constants rejected (%s): loop not started",
              g_verdict.reason);
-    return 0;
+    return;
   }
   log_constants(log, g_loaded);
   log.logf("[depth-stress] loop started, polling every %lu ms",
@@ -341,6 +341,42 @@ DWORD WINAPI depth_stress_thread(LPVOID module) {
     Sleep(kPollMs);
   }
   warning.shutdown();
+}
+
+DWORD WINAPI torpedo_faults_thread(LPVOID log) {
+  ape::torpedo_faults::run(*static_cast<ape::Logger*>(log));
+  return 0;
+}
+
+DWORD WINAPI features_thread(LPVOID module) {
+  // Hold ape.act in memory for the life of the process, so the code its
+  // threads run can never be unmapped under them (DllMain doesn't wait for them).
+  HMODULE pinned = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                         GET_MODULE_HANDLE_EX_FLAG_PIN,
+                     reinterpret_cast<LPCWSTR>(module), &pinned);
+
+  // Never deleted: the features share it, and either may outlive the other.
+  ape::Logger& log = *new ape::Logger(game_root() + "\\ape_act.log");
+  if (g_features_rejected) {
+    log.logf("[features] flags rejected (%s): no feature started",
+             g_features_rejected);
+    return 0;
+  }
+
+  if (g_features.torpedo_faults) {
+    const HANDLE thread =
+        CreateThread(nullptr, 0, torpedo_faults_thread, &log, 0, nullptr);
+    if (thread)
+      CloseHandle(thread);
+    else
+      log.logf("[torpedo-faults] not started: no thread (error %lu)",
+               static_cast<unsigned long>(GetLastError()));
+  }
+  if (g_features.depth_stress)
+    run_depth_stress(log);
+  else
+    log.logf("[depth-stress] off");
   return 0;
 }
 
@@ -349,10 +385,12 @@ DWORD WINAPI depth_stress_thread(LPVOID module) {
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
   switch (reason) {
     case DLL_PROCESS_ATTACH: {
+      g_features = ape::read_deployed_feature_flags();
+      g_features_rejected = ape::rejected(g_features);
       g_loaded = ds::read_deployed_constants();
       g_verdict = ds::verify(g_loaded);
       const HANDLE thread =
-          CreateThread(nullptr, 0, depth_stress_thread, module, 0, nullptr);
+          CreateThread(nullptr, 0, features_thread, module, 0, nullptr);
       if (thread) CloseHandle(thread);
       break;
     }
