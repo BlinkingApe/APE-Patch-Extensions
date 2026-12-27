@@ -156,6 +156,13 @@
     color: #00437f;
   }
 
+  p.todo {
+    padding: 9px 14px;
+    border: 2px dashed #b00020;
+    font-weight: 700;
+    color: #b00020;
+  }
+
   strong.hl {
     color: #1a1a1a;
   }
@@ -192,10 +199,10 @@
   <div class="content">
 
     <h1 class="section">Intro</h1>
-    <p>APE allows changing some of the hardcoded HSIE patches that I and others have found ahistorical (U-Tanker Mod and Diesel Damages Fix), and adds a new Depth Stress feature; more features may follow in future versions.</p>
+    <p>APE allows changing some of the hardcoded HSIE patches that I and others have found ahistorical (U-Tanker Mod and Diesel Damages Fix), and adds two features of its own, Depth Stress and Torpedo Faults; more features may follow in future versions.</p>
 
     <h1 class="section">Compatibility</h1>
-    <p>Tested in OAE and GWX-KC, should work for anything so long as hsie is installed.</p>
+    <p>Tested in OAE and GWX-KC, should work for anything so long as hsie is installed. Torpedo Faults works only in OAE 2.0 TEST_3 and GWX-KC 2.5.</p>
 
     <img class="shot shot-wide" src="2.png">
     <div class="shot-caption">If you're seeing "Install refused", you should install hsie</div>
@@ -227,6 +234,22 @@
 
     <p><strong class="hl">Starboard motor in the bow quarters:</strong> GWX-based installs, such as OAE and GWX-KC, put the starboard electric motor in the bow quarters in their damage model. When it is damaged, the damage screen shows the bow quarters damaged instead of the electric engine room, and only a repair team sent to the bow quarters repairs it. APE's optional <strong class="hl">Starboard motor zone fix</strong> puts the motor back in the electric engine room; it takes effect the next time you start SH3. Without it, send your repair team to the bow quarters.</p>
 
+    <h1 class="section">Torpedo Faults</h1>
+    <p>Optional. Your torpedoes go wrong in the ways the real ones did: they circle, run too deep or along the surface, explode too early, hit without exploding, or never leave the tube. What can go wrong, and how often, depends on the torpedo type and the date, and sometimes on the weather. Up to May 1940 about one in four torpedoes set to magnetic fails before it reaches the target. From June 1940 it is about one in eight, plus some that run too deep. This replaces the torpedo failures of the game and of h.sie.</p>
+    <p class="callout">Turn on &lsquo;Dud torpedoes&rsquo; in the game's realism options! With it off, no torpedo fails.</p>
+    <p>In APE you can switch off each of five groups (Course, Depth, Pistol, Pattern, Propulsion and launch) and make all faults rarer or more common with <strong class="hl">Fault rate</strong>. Changes take effect the next time you start SH3. No message in the game names a fault: you have to work out what went wrong, as the crew did.</p>
+    <p><strong class="hl">A shot that doesn't fire</strong> is one of the faults, not a bug, and nothing tells you about it. That torpedo can't be fired for 2 to 5 minutes of game time. Use another tube, and try this one again later.</p>
+    <p><strong class="hl">Magnetic pistol withdrawn:</strong> in some periods the navy had banned it. A torpedo set to magnetic then explodes only on contact, and nothing tells you. Switching off the Pistol group lifts the ban.</p>
+    <ul class="changelog">
+      <li><strong>T I, FAT I, LUT I</strong>: 2 October to 7 November 1939, and 1 June 1940 to 31 July 1943. At 44 knots also from 8 November 1939 to 31 May 1940</li>
+      <li><strong>T II, T III, FAT II, LUT II</strong>: 18 October to 7 November 1939, and 1 June 1940 to 30 November 1942</li>
+    </ul>
+    <p><strong class="hl">A faulty torpedo can hit and sink your own boat.</strong> Move or dive after firing. If you don't want the risk, switch off both Course and Pattern.</p>
+    <p><strong class="hl">Duds:</strong> a torpedo that hits without exploding gives a thud and a splash, but no message. &ldquo;Torpedo missed&rdquo; may follow. The squarer the hit, the smaller the risk. Setting the torpedo to magnetic gives it no second chance: in our tests none exploded after a failed hit. One that passes close to the hull without touching it can still explode.</p>
+    <p><strong class="hl">Saving with torpedoes in the water:</strong> after loading, a fault that had not begun yet is gone, and a torpedo that wouldn't fire can be fired again. The game itself also resets the pistol and the FAT or LUT pattern of running torpedoes; it does that without APE, too.</p>
+    <p><strong class="hl">Where it works:</strong> OAE 2.0 TEST_3 and GWX-KC 2.5, in single missions and careers. If your game's code is different, the feature changes nothing, and <code>ape_act.log</code> in the game folder says so. It is made to stay out of multiplayer and to leave other submarines' torpedoes alone, but neither has been tried in the game yet. Nor has firing from a torpedo room damaged in battle.</p>
+    <p><strong class="hl">The numbers</strong> go back to R&ouml;ssler's <em>Die Torpedos der deutschen U-Boote</em>, Wright's <em>Wolves Without Teeth</em> and the BdU war diary. Where these give no figure, the chance is an estimate: turning back, veering off course, erratic runs, running far too deep, FAT and LUT failures, homing failures, no explosion under the keel, and one torpedo setting off others of its salvo. So are most Dud chances, shots that don't fire (except T IV, T V and T XI), and explosions at the end of the run (except T V and T XI). Every chance can be changed in a text file; see <code>docs/torpedo-faults-testing.md</code> on APE's GitHub page.</p>
+
     <h1 class="section">Crush Time</h1>
     <p>Optional, and separate from Depth Stress. It rewrites every playable U-boat's crush speed from one setting (default 5 seconds). The time is nominal: it is the rough time a full-hull boat lasts below crush depth.</p>
 
@@ -235,6 +258,8 @@
 
     <h1 class="section">Special Thanks</h1>
     <p><strong class="hl">Stoss (M. Hamacher on YouTube)</strong> shaped depth stress more than anyone else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks!</p>
+    <!-- The wording is not decided yet. This line must be gone before the release. -->
+    <p class="todo">[TO DO before the release: credit for the torpedo fault table]</p>
 
     <h1 class="section">Contact</h1>
     <p>Feel free to DM me on Discord (BlinkingApe) with any questions, suggestions, or issues.</p>
@@ -255,6 +280,11 @@
         </ul>
       </li>
       <li>v1.15 &mdash; fixed a crash at game start with Depth Stress on, on PCs without an up-to-date Microsoft Visual C++ runtime; <code>ape.act</code> no longer needs it</li>
+      <li>Next version &mdash; new feature:
+        <ul>
+          <li><strong>Torpedo Faults</strong>: your torpedoes fail in historical ways, by type and date, in place of the game's and h.sie's failures; five groups and one fault rate to choose from</li>
+        </ul>
+      </li>
     </ul>
 
   </div>

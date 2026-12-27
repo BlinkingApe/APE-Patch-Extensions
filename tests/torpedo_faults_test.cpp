@@ -472,7 +472,7 @@ TEST_CASE("many shots of every type and period fail as often as the PRD says, ea
         int faults = 0;
         for (const tf::TraceRow& r : tf::order_rows(shot, 1, in, plan))
           faults += std::string(r.kind) == "launch" && r.happened == "yes";
-        REQUIRE(faults == (plan.launch != LaunchFault::None));
+        REQUIRE(faults == (plan.launch != LaunchFault::None ? 1 : 0));
       }
       // Within four standard deviations.
       const auto close = [kShots](int n, double pct) {

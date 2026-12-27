@@ -9,5 +9,12 @@ namespace ApePatcher
     public static class ApeVersion
     {
         public const string Current = "1.15";
+
+        // What the window shows. build.cmd test marks a build that is not a release.
+#if TEST_BUILD
+        public const string Shown = Current + " TEST BUILD";
+#else
+        public const string Shown = Current;
+#endif
     }
 }
