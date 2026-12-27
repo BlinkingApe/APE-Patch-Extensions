@@ -103,7 +103,7 @@ patcher's internal shape and test conventions.
 ## Special thanks
 
 **Stoss (M. Hamacher on YouTube)** shaped depth stress more than anyone
-else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks!
+else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks!
 
 ## Attribution
 

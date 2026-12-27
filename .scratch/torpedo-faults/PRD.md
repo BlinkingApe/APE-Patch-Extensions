@@ -7,11 +7,14 @@ Written 2026-12-26 by an agent, for whoever builds the feature. It stands alone:
 **Labels**
 - **[agent]**: decided by an agent while the user was away. The user can overrule it; the reason is given.
 - *est.*: a rate or range with no direct historical source.
+- **[user, 2026-12-27]**: decided by the user after feedback on the first test build. It replaces what stood there before.
 - **[unseen]**: follows from the code or from a proven part, but nobody has watched it happen in the game.
 
 **Terms**
 - **Torpedo Fault**: any way a fired torpedo departs from its orders. A miss from bad aim is not one.
 - **Dud**: the torpedo hits its target and does not explode. Only that.
+- **Rate Period**: one of three parts of the war that set how often faults happen: Early, Middle and Late.
+- **Expected Failure Rate**: the share of well-aimed shots that any fault spoils, for a square hit in calm weather outside winter, at a normal depth setting. The standing depth error is left out.
 - **Standing Error**: every torpedo it applies to has it, in some measure.
 - **Launch Fault**: settled when the shot is ordered. A torpedo has at most one. It may show later in the run.
 - **Situational Fault**: can only happen once the torpedo reaches a certain point, such as a hit or the end of its range.
@@ -31,7 +34,7 @@ Torpedoes in the early war, and later in smaller ways, were unreliable. Silent H
 
 A new feature in APE, **Torpedo faults**, off by default. When it is on, it is the only source of torpedo failures for the player's boat. Stock's and h.sie's are switched off in memory and return when the feature is removed.
 
-- Twenty kinds of fault, by torpedo type, date and sometimes weather. About a quarter of early magnetic shots fail before reaching the target; from June 1940 it is about one in eight, plus deep runners. Those totals fit Rössler's figures.
+- Twenty kinds of fault, by torpedo type, date and sometimes weather. Well-aimed impact shots fail in about 25% of cases up to May 1940 (magnetic 35-39%), 12% up to January 1942 and 5% after that. See [Expected Failure Rate](#expected-failure-rate).
 - The player is told nothing in the game. They see what a crew could see: a thud, a torpedo circling back, silence.
 - In the APE window: a tick box, a switch for each of five fault groups, and one rate multiplier.
 - The game's own "Dud torpedoes" option is the master switch. Off means no faults at all.
@@ -167,32 +170,32 @@ One hook on the game's own per-step steering call covers everything after the or
 | Homing | T V, T XI (the T XI never saw combat; it behaves like a T V) |
 | Walter | T VII |
 
-"Early" is up to 31 May 1940, "late" from 1 June 1940. "Rough" is wind above 10 m/s.
+**[user, 2026-12-27]** Three Rate Periods: **Early** up to 31 May 1940, **Middle** from 1 June 1940 to 31 January 1942, **Late** from 1 February 1942. The T VII always counts as Late. "Rough" is wind above 10 m/s.
 
 ### Launch Faults: one roll, at most one fault
 
 Chance in percent per torpedo. The first column is the name used in the trace and the text file.
 
-| Name | Fault | Group | Early | Late | T V, T XI | T IV |
-|---|---|---|---|---|---|---|
-| `circular_run` | Circular run | Course | 1.5 | 1.5 | - | - |
-| `turns_back` | Turns back, *est.* | Course | 0.75 | 0.75 | - | - |
-| `veers_off` | Veers off course, *est.* | Course | 0.75 | 0.75 | - | - |
-| `homing_failure` | Homing steering failure, *est.* | Course | - | - | 5 | 5 |
-| `erratic_run` | Erratic run, *est.* | Depth | G7a 7, G7e 3 | 2 | - | - |
-| `surface_runner` | Surface runner | Depth | 4 | 4 | 0.3 | 0.3 |
-| `too_deep` | Runs far too deep, *est.* | Depth | - | 6; 3 from Feb 1942 | - | - |
-| `premature` | Premature | Pistol | 10 if magnetic | see below | 2 | - |
-| `program_failure` | Program failure, FAT and LUT, *est.* | Pattern | - | 4 | - | - |
-| `dead_torpedo` | Dead torpedo | Propulsion and launch | 3 | 3 | 0.9 | 0.9 |
-| `launch_failure` | Failure to launch | Propulsion and launch | 1 *est.* | 1 *est.* | 5.2 | 5.2 |
-| `stops_early` | Stops early, T VII | Propulsion and launch | - | 31 | - | - |
+| Name | Fault | Group | Early | Middle | Late | T V, T XI | T IV |
+|---|---|---|---|---|---|---|---|
+| `circular_run` | Circular run, *est.* | Course | 1.5 | 1 | 0.5 | - | - |
+| `turns_back` | Turns back, *est.* | Course | 0.75 | 0.5 | 0.25 | - | - |
+| `veers_off` | Veers off course, *est.* | Course | 0.75 | 0.5 | 0.25 | - | - |
+| `homing_failure` | Homing steering failure, *est.* | Course | - | - | - | 1.2 | 1.2 |
+| `erratic_run` | Erratic run, *est.* | Depth | G7a 7, G7e 3 | 1 | 0.5 | - | - |
+| `surface_runner` | Surface runner | Depth | 4 *est.* | 2 *est.* | 1 *est.* | 0.3 | 0.3 |
+| `too_deep` | Runs far too deep, *est.* | Depth | - | 4 | 0.5 | - | - |
+| `premature` | Premature | Pistol | 14 *est.* if magnetic | - (withdrawn) | see below | 2 | - |
+| `program_failure` | Program failure, FAT and LUT, *est.* | Pattern | - | - | 1 | - | - |
+| `dead_torpedo` | Dead torpedo | Propulsion and launch | 3 *est.* | 2 *est.* | 0.75 *est.* | 0.9 | 0.9 |
+| `launch_failure` | Failure to launch | Propulsion and launch | 1 *est.* | 1 *est.* | 0.5 *est.* | 5.2 | 5.2 |
+| `stops_early` | Stops early, T VII, *est.* | Propulsion and launch | - | - | 5 | - | - |
 
-- **Magnetic premature, late**: G7e 1% from December 1942, and 6% in rough weather until 31 July 1943. G7a 3% from August 1943. Only if set to magnetic and not withdrawn.
-- **Surface runner, G7a and G7e**: 6% instead of 4% from December to March north of 55 N. Then doubled if set shallower than 3 m, or shallower than 4 m in rough weather. At most 12% before the multiplier.
+- **Magnetic premature, Late**: G7e 1% from December 1942, and 6% in rough weather until 31 July 1943. G7a 2% *est.* from August 1943. Only if set to magnetic and not withdrawn.
+- **Surface runner, G7a and G7e**: 1.5 times the period's own chance from December to March north of 55 N. Then doubled if set shallower than 3 m, or shallower than 4 m in rough weather. At most 12% before the multiplier.
 - **[agent]** A torpedo set to impact shows its premature at 0%, not as impossible, so that a tester can still force it. The torpedo then drops it at the launch, by the rule in [When a torpedo runs](#when-a-torpedo-runs).
-- **T VII**: the late rates for circular run to dead torpedo and failure to launch, too deep included, plus stops early. **[agent]** No premature, no Dud, and a flat 4% for surface running: the decisions give those rules to the G7a and G7e only.
-- **Totals without deep runners, program failures and late prematures**: early G7a 18% (28% if magnetic), early G7e 14% (24%), late 13%, homing 11.4% (13.4% with the T V's premature).
+- **T VII**: the Late rates for circular run to dead torpedo and failure to launch, too deep included, plus stops early. **[agent]** No premature, no Dud, and a flat 1% for surface running: the decisions give those rules to the G7a and G7e only.
+- **Totals of the Launch Faults**, in calm weather outside winter: Early G7a 18% (32% if magnetic), G7e 14% (28%); Middle 12%; Late 4.25% (FAT and LUT 5.25%), plus the late premature if magnetic; T V and T XI 9.6%; T IV 7.6%; T VII 9.25%.
 - **[agent]** The groups follow the design reference, so erratic runs belong to Depth and homing failures to Course. Stops early joined Propulsion and launch.
 
 ### What each Launch Fault does
@@ -205,7 +208,7 @@ Ranges are spread evenly and sides are 50:50 unless stated. These ranges are bui
 | Turns back | 100-1500 m | One swing of 120-200 degrees, then straight |
 | Veers off course | 100-1500 m | One turn of 10-60 degrees, then straight |
 | Erratic run | 50 m, once the first turn is finished | A third hunt in depth by 1-2.5 m either side; a third snake by 5-15 degrees either side, 8-20 s per leg; a third do both |
-| Surface runner | At launch | Half run at depth 0 (`flat`). Half leap (`leap`) 1-3 times, then dive to 10-15 m and stay there |
+| Surface runner | At launch | Half steer for depth 0 (`flat`): they stay about 0-2 m deep, deeper in rough sea, and can still hit. Half leap (`leap`) out of the water 1-3 times, then dive to 10-15 m for good |
 | Runs far too deep | At launch | 1-3 m deeper, on top of the normal depth error |
 | Dead torpedo | At launch | Coasts about 17 m and sinks |
 | Stops early | At 20-90% of its range | Stops and sinks; no end-of-run explosion |
@@ -221,6 +224,7 @@ Details that matter:
 - **Hunting**: aim 10 m past the wanted depth and turn round on reaching the swing. That gave the wanted swing at about 13 s each. Keep the centre at least the swing plus 0.5 m deep, so it doesn't break the surface.
 - **Snaking**: make the first leg half as long as the rest, or the whole snake lies to one side of the course.
 - **Leaping**: aim 8 m above the water until it is out, then down to 5 m, then up again. It left the water every 7-9 s and stayed stable, also in rough sea. **[agent]** It starts by going down to 5 m: in rough sea the tube itself can be out of the water, which counted as a leap.
+- **[user, 2026-12-27]** Both forms stay as built. The leaper's final dive is our own choice; no source describes it.
 - **FAT and LUT**: when a steering fault starts, the pattern stops. An erratic FAT or LUT only hunts in depth, because the pattern waits for an exact course and snaking would upset it. **[agent]** Forced to snake, it hunts and the trace says so. Neither it nor a surface runner goes deeper in the turns: both already keep to a depth of their own.
 - **Mirrored pattern**: both the turn angle and the leg heading must be mirrored. Changing the turn alone only makes the first turn come earlier.
 - **Homing torpedoes**: a steering fault must replace the game's homing code, which otherwise sets the course again every 2 s.
@@ -232,7 +236,7 @@ Details that matter:
 
 | Name | Group | Size |
 |---|---|---|
-| `depth_error` | Depth | One value for the whole run. Early: 0-2.7 m too deep, evenly spread; G7a on its fast setting 0-1.9 m. Late: up to 1.5 m either way, triangular around 0. Never lifts a torpedo above 1 m. A surface runner ignores it |
+| `depth_error` | Depth | One value for the whole run. Early: 0-2.7 m too deep, evenly spread; G7a on its fast setting 0-1.9 m. Middle and Late: up to 1.5 m either way, triangular around 0. Never lifts a torpedo above 1 m. A surface runner ignores it |
 | `pattern_drift` | Pattern | FAT and LUT: 0.3-1.5 m deeper, during turns only. LUT also: angle off by up to 2.75 degrees either way, and port loops 0-15% wider. One set of values per torpedo. **[agent]** The angle turns the whole pattern |
 
 ### Situational Faults: rolled only if the torpedo gets that far
@@ -240,19 +244,19 @@ Details that matter:
 | Name | Applies to | Chance |
 |---|---|---|
 | `dud` | G7a, G7e, on hitting | By impact angle, below |
-| `no_keel_explosion`, *est.* | G7a and G7e set to magnetic | Early 7%, late 2%. Still explodes on contact |
+| `no_keel_explosion`, *est.* | G7a and G7e set to magnetic | Early 10%, Late 1%; the pistol is withdrawn for the whole Middle period. Still explodes on contact |
 | `wake_explosion` | T V, T XI | 20%, once, on first entering a ship's wake |
 | `end_of_run` | Any torpedo that reaches its range | T V, T XI 50%. Others 10% if magnetic, 2% if impact, both *est.* The T IV and a withdrawn magnetic pistol count as impact |
 | `chain_explosion`, *est.* | Any type and pistol setting | 50% for each armed torpedo of the same salvo within 100 m of a premature |
 
 **Dud chance** (90 degrees is a square hit):
 
-| Early | Chance | Late | Chance |
+| Early | Chance | Middle and Late | Chance |
 |---|---|---|---|
 | Below 10 degrees | 100% | Below 6 degrees | 100% |
 | 10-21 | 75% *est.* | 6-10 | 50% *est.* |
 | 21-50 | 33% *est.* | Above 10 | 0.5% |
-| Above 50 | 5% *est.* | | |
+| Above 50 | 10% *est.* | | |
 
 - All of these belong to the **Pistol** group. The rolls for Duds and keel explosions are made in advance and take effect only if the case arises.
 - **Dud**: one roll per torpedo, compared with the chance for the angle it hits at. A torpedo that has failed once fails at every later contact. The chance never rises with the angle, so the roll gives one limit, below which this torpedo fails; that limit is written into the game's value pairs, and the game decides on contact. Seen in the game on both sides of the 21 degree limit, and from 2 to 82 degrees.
@@ -275,9 +279,33 @@ A date rule in the **Pistol** group, not a chance. A torpedo set to magnetic sil
 
 **[agent]** It doesn't hold with the Pistol group or "Dud torpedoes" off. `ForceFaults` doesn't lift it, not even with `none`; only a forced premature still explodes. Reason: it is a rule of the date and not a fault, and a tester must be able to see a premature on any date.
 
+### Expected Failure Rate
+
+**[user, 2026-12-27]** What the chances above add up to, at multiplier 1.0:
+
+| | Impact | Magnetic |
+|---|---|---|
+| Early, G7a | 26% | 39% |
+| Early, G7e | 23% | 35% |
+| Middle | 12% | works as impact |
+| Late | 5% (FAT, LUT 6%) | 6-7% (FAT, LUT 7-8%); a G7e in rough weather until 31 July 1943 about 11% |
+
+While the magnetic pistol is withdrawn in the Late period, it works as impact there too. T V and T XI: 9.6%, and they can also explode in a wake (20%). T IV: 7.6%. T VII: about 9%.
+
+Why these figures:
+
+- **Early**: a historian who gave feedback expects early torpedoes to fail more, about 25% on impact and 35-40% on magnetic. Rössler gives 26.1% reported failures for September 1939 to April 1940.
+- **Middle**: Rössler's 12.9% for June to December 1940.
+- **Late**: failures should be rare. The 5% is a judgement, not a sourced figure.
+- **T V, T XI**: Rössler's 33 failures in 345 shots (9.6%).
+- **T IV**: no evidence of its own; it borrows from the T V.
+- **FAT and LUT**: one LUT failure in roughly 108 zeroing shots, about 1%, on top of the ordinary faults.
+- **T VII**: 31% of the 1944 trial shots fell short, but it was never cleared for service. An issued torpedo would presumably have had most of that fixed, so the 5% for stopping early is a judgement.
+
 ### Multiplier and groups
 
 - The multiplier multiplies every chance, capped at 100%. If the Launch Faults add up to more than 100%, they shrink in proportion.
+- **[user, 2026-12-27]** A Dud chance of 100% stays 100% when the multiplier is below 1: at that angle the pistol can't work. Switching off the Pistol group still removes it.
 - For Standing Errors, a multiplier below 1 shrinks the size; above 1 it changes nothing.
 - It doesn't touch the magnetic withdrawal.
 - A switched-off group rolls nothing and applies no Standing Error. The old failures stay off regardless.
@@ -324,7 +352,7 @@ The save keeps a torpedo's position, course, turn rate, depth, speed, range and 
 Optional, in the game folder, for modders and testers. Missing file or key: the built-in value. Unknown key or bad value: ignored, and noted in `ape_act.log`. Numbers use a point whatever the Windows language.
 
 - **Trace section**: `FaultTrace` (0 or 1, default 0), `Seed` (0 = random), `ForceFaults`.
-- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early` and `_late`, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. **[agent]** `surface_runner_winter` and `too_deep_late_1942` are the chances with a season or a later date of their own; the 12% limit holds for edited surface runner chances too. `premature_late_g7a`, `premature_late_g7e` and `premature_late_g7e_rough` are the late premature chances. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
+- **Rates section**: one key per number in the tables above, named after the fault with a suffix where it has several (for example `erratic_run_early_g7a`): `_early`, `_middle` and `_late` for the Rate Periods, `_homing` for the T V and T XI, `_t4`, `_t7`, and the angles for Duds. `premature` and `no_keel_explosion` have no `_middle` key, as the pistol is withdrawn then, and `program_failure` has none, as it doesn't happen before the Late period. The 1.5 times in winter can't be edited; the 12% limit holds for edited surface runner chances too. `premature_late_g7a`, `premature_late_g7e` and `premature_late_g7e_rough` are the late premature chances. Values in percent. **[agent]** A Dud chance higher than the one at a smaller angle is held to that one, because one roll decides for every angle. Dates, weather limits, distances and Standing Error sizes can't be edited.
 - **`ForceFaults`** lists one entry per shot, in firing order; the last repeats. `+` joins a Launch Fault with Situational ones: `circular_run, none, premature+chain_explosion, dud`. It works only while the trace is on, and ignores chance, date, weather and group switches. A fault impossible for that type is refused and noted.
 - **[agent]** A colon picks the form: `surface_runner:leap`, `homing_failure:own_boat`, `program_failure:circle` (`:mirror`, `:straight`). Without it the form is rolled. Reason: the final check has to see each form.
 - **[agent]** An entry gives exactly the faults it names: no other Launch or Situational Fault happens to that shot. Standing Errors still apply unless their group is off. `chain_explosion` stands on the shot that explodes first and then sets off every armed neighbour in range. With "Dud torpedoes" off, nothing is forced either. Reason: found while splitting the spec, as the final check needs one clear meaning.
@@ -345,7 +373,7 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
             circular_run      1.50%    0.00 -  1.50   <<<
             turns_back        0.75%    1.50 -  2.25
             ... (every other Launch Fault)
-  Rolls     dud: rolled 8.90 -> fails if it hits below 50 degrees (below 10: 100.00%, 21: 75.00%, ...)
+  Rolls     dud: rolled 28.90 -> fails if it hits below 50 degrees (below 10: 100.00%, 21: 75.00%, ...)
     14.0 s  circular_run: to port, radius 160 m, from 317 m of run
     71.3 s  dud: run 1100.0 m, depth 5.5 m, 0.0 kn
   RESULT    circular run, then dud: sank: run 1110.2 m, depth 300.0 m, 0.0 kn [check: ok]
@@ -371,9 +399,9 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
 5. A faulty torpedo can sink you: move or dive after firing, or switch off Course and Pattern.
 6. A Dud gives a thud and no message. "Torpedo missed" may follow.
 7. Saving with torpedoes in the water drops faults that haven't started. The game itself resets the pistol and pattern.
-8. Which rates are estimates, and the sources: Rössler, the BdU war diary. These count as estimates too, as neither gives a rate: circular runs, and surface runners and dead torpedoes other than homing ones.
+8. Which rates are estimates, and the sources: Rössler, Wright (*Wolves Without Teeth*) and the BdU war diary. **[user, 2026-12-27]** Wright is named after all. No single number was checked against him, so rates that rest only on him stay marked as estimates.
 9. Single player only; the supported installs.
-10. Credit to the modder on the OAE team who compiled the fault table. How they are named is [decided later](#still-needed-from-the-user); it blocks only the release.
+10. **[user, 2026-12-27]** Credits: Rössler and Wright as the sources, and a sentence added to Stoss's existing credit: "He also consulted for Torpedo Faults - double thanks!"
 
 ### What may go public
 
@@ -558,7 +586,8 @@ The later ticket wins. These differ from what an earlier one, or the original fa
 
 | Topic | Superseded | In this spec |
 |---|---|---|
-| Rates | The fault table, v0.1 | The tables above (ticket 06) |
+| Rates | The fault table, v0.1; then ticket 06, with two periods | The tables above, with three Rate Periods (ticket 36) |
+| Certain Duds | Lowered by the multiplier like any chance | Stay at 100% (ticket 36) |
 | T XI, T IV | Same as the T V in the fault table | T IV: no premature or wake explosion |
 | Failed tube | "Damaged until repaired" | Blocked 2-5 minutes (ticket 11) |
 | Chain at 30 knots | One neighbour on each side (ticket 10) | Up to two (tickets 11 and 12) |
@@ -569,6 +598,6 @@ The later ticket wins. These differ from what an earlier one, or the original fa
 
 ### Still needed from the user
 
-**How the maker of the fault table is credited.** The user will decide later. It blocks only the release.
+Nothing on rates or credits: both were settled on 2026-12-27. The word to publish is still the user's.
 
 Decisions marked [agent] here, and those in tickets 11 and 12, can be reviewed at any time. The ones that shape play most are the silent 2-5 minute block, no new roll for loaded torpedoes, and half of the surface runners diving away.

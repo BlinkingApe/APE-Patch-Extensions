@@ -65,7 +65,7 @@ one repeats for all later shots.
 | `veers_off` | Turns 10 to 60 degrees once, then runs straight on |
 | `homing_failure` | T IV, T V and T XI only. Forms: `depth` (2 to 4 m too deep or too shallow from the start; it still homes). From 400 m on, instead of homing: `circle`, `veer` (10 to 60 degrees once, then straight on), `own_boat` (homes on your own boat, but keeps its depth, so it passes over one that has dived deep) |
 | `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both`. A FAT or LUT only hunts, and its pattern goes on |
-| `surface_runner` | Forms: `flat` runs along the surface; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
+| `surface_runner` | Forms: `flat` stays about 0 to 2 m deep, deeper in rough sea, and can still hit; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
 | `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
 | `premature` | Explodes on the way: after arming, and before 90% of the way to the target. Without a locked target within its range: before 60% of its range |
 | `program_failure` | FAT and LUT only, when the pattern should begin. Forms: `circle` (to the end of its range), `mirror` (the same pattern to the other side), `straight` (never begins it) |
@@ -92,57 +92,65 @@ Which side, how far and from where is always rolled, so it depends on the seed a
 Chances in percent, from 0 to 100, before the **Fault rate** set in APE. They work with or
 without the trace. *est.* marks an estimate: there is no direct historical source for it.
 
+| Suffix | Rate Period |
+|---|---|
+| `_early` | Up to 31 May 1940 |
+| `_middle` | 1 June 1940 to 31 January 1942 |
+| `_late` | From 1 February 1942; the T VII on every date |
+
 | Key | Built in | Applies to |
 |---|---|---|
-| `circular_run_early` | 1.5 *est.* | T I, T II, T III, FAT and LUT up to 31 May 1940 |
-| `circular_run_late` | 1.5 *est.* | The same from 1 June 1940, and the T VII |
-| `turns_back_early`, `_late` | 0.75 *est.* | As above |
-| `veers_off_early`, `_late` | 0.75 *est.* | As above |
-| `homing_failure_homing` | 5 *est.* | T V, T XI |
-| `homing_failure_t4` | 5 *est.* | T IV |
-| `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I up to 31 May 1940 |
-| `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II up to 31 May 1940 |
-| `erratic_run_late` | 2 *est.* | All of these from 1 June 1940, and the T VII |
-| `surface_runner_early` | 4 *est.* | As for `circular_run_early` |
-| `surface_runner_late` | 4 *est.* | As for `circular_run_late` |
-| `surface_runner_winter` | 6 *est.* | Instead of these two from December to March north of 55 N, but not for the T VII |
+| `circular_run_early` | 1.5 *est.* | T I, T II, T III, FAT and LUT |
+| `circular_run_middle` | 1 *est.* | The same |
+| `circular_run_late` | 0.5 *est.* | The same, and the T VII |
+| `turns_back_early`, `_middle`, `_late` | 0.75, 0.5, 0.25 *est.* | As above |
+| `veers_off_early`, `_middle`, `_late` | 0.75, 0.5, 0.25 *est.* | As above |
+| `homing_failure_homing` | 1.2 *est.* | T V, T XI |
+| `homing_failure_t4` | 1.2 *est.* | T IV |
+| `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I |
+| `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II |
+| `erratic_run_middle`, `_late` | 1, 0.5 *est.* | As for `circular_run` |
+| `surface_runner_early`, `_middle`, `_late` | 4, 2, 1 *est.* | As for `circular_run`. More in winter, in rough weather and when set shallow: see below |
 | `surface_runner_homing` | 0.3 | T V, T XI |
 | `surface_runner_t4` | 0.3 | T IV |
-| `too_deep_late` | 6 *est.* | As for `circular_run_late`. None before |
-| `too_deep_late_1942` | 3 *est.* | The same from 1 February 1942 |
-| `premature_early` | 10 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
-| `premature_late_g7a` | 3 | T I, FAT I, LUT I from 1 August 1943 |
+| `too_deep_middle`, `_late` | 4, 0.5 *est.* | As for `circular_run`. None in the early period |
+| `premature_early` | 14 *est.* | T I, T II, T III, FAT and LUT |
+| `premature_late_g7a` | 2 *est.* | T I, FAT I, LUT I from 1 August 1943 |
 | `premature_late_g7e` | 1 | T II, T III, FAT II, LUT II from 1 December 1942 |
 | `premature_late_g7e_rough` | 6 | Instead of that one, with wind above 10 m/s until 31 July 1943 |
 | `premature_homing` | 2 | T V, T XI, whatever the pistol setting |
-| `program_failure_late` | 4 *est.* | FAT and LUT from 1 June 1940. None before |
-| `dead_torpedo_early` | 3 *est.* | As for `circular_run_early` |
-| `dead_torpedo_late` | 3 *est.* | As for `circular_run_late` |
+| `program_failure_late` | 1 *est.* | FAT and LUT. None before |
+| `dead_torpedo_early`, `_middle`, `_late` | 3, 2, 0.75 *est.* | As for `circular_run` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
 | `dead_torpedo_t4` | 0.9 | T IV |
-| `launch_failure_early` | 1 *est.* | As for `circular_run_early` |
-| `launch_failure_late` | 1 *est.* | As for `circular_run_late` |
+| `launch_failure_early`, `_middle`, `_late` | 1, 1, 0.5 *est.* | As for `circular_run` |
 | `launch_failure_homing` | 5.2 | T V, T XI |
 | `launch_failure_t4` | 5.2 | T IV |
-| `stops_early_t7` | 31 | T VII |
-| `dud_early_below_10` | 100 | Duds up to 31 May 1940, hitting at less than 10 degrees. 90 degrees is a square hit |
+| `stops_early_t7` | 5 *est.* | T VII |
+| `dud_early_below_10` | 100 | Hits at less than 10 degrees. 90 degrees is a square hit |
 | `dud_early_10_21` | 75 *est.* | 10 to 21 degrees |
 | `dud_early_21_50` | 33 *est.* | 21 to 50 degrees |
-| `dud_early_above_50` | 5 *est.* | Above 50 degrees |
-| `dud_late_below_6` | 100 | Duds from 1 June 1940, hitting at less than 6 degrees |
-| `dud_late_6_10` | 50 *est.* | 6 to 10 degrees |
-| `dud_late_above_10` | 0.5 | Above 10 degrees |
-| `no_keel_explosion_early` | 7 *est.* | As for `circular_run_early`, set to magnetic |
-| `no_keel_explosion_late` | 2 *est.* | The same from 1 June 1940 |
+| `dud_early_above_50` | 10 *est.* | Above 50 degrees |
+| `dud_middle_below_6`, `dud_late_below_6` | 100 | Less than 6 degrees |
+| `dud_middle_6_10`, `dud_late_6_10` | 50 *est.* | 6 to 10 degrees |
+| `dud_middle_above_10`, `dud_late_above_10` | 0.5 | Above 10 degrees |
+| `no_keel_explosion_early` | 10 *est.* | T I, T II, T III, FAT and LUT set to magnetic |
+| `no_keel_explosion_late` | 1 *est.* | The same, once the magnetic pistol is no longer withdrawn |
 | `chain_explosion` | 50 *est.* | Each armed torpedo within 100 m of a premature of its salvo, any type and pistol setting |
 | `wake_explosion` | 20 | T V, T XI, once, in the first wake it enters |
 | `end_of_run_homing` | 50 | T V, T XI that reach the end of their range |
 | `end_of_run_magnetic` | 10 *est.* | The others, set to magnetic, unless that is withdrawn |
 | `end_of_run_impact` | 2 *est.* | The others set to impact, those with a withdrawn magnetic pistol, and the T IV |
 
-The first three surface runner chances are doubled for a torpedo set shallower than 3 m, or
-shallower than 4 m with wind above 10 m/s, but not for the T VII. Such a chance is held to
-12%, before the **Fault rate**.
+`premature` and `no_keel_explosion` have no `_middle` key, because the magnetic pistol is withdrawn
+for the whole of that period. `program_failure` has none because it doesn't happen before 1942.
+
+The surface runner chances of the T I, T II, T III, FAT and LUT rise in this order: from December to
+March north of 55 N to 1.5 times the period's own; then doubled for a torpedo set shallower than 3 m,
+or shallower than 4 m with wind above 10 m/s; then held to 12%, before the **Fault rate**.
+
+A Dud chance of 100 stays 100 when the **Fault rate** is below 1.0. Switching off the **Pistol**
+group still removes it.
 
 Except for the homing torpedoes, prematures happen only to a torpedo set to magnetic, and not
 while its magnetic pistol is withdrawn:
@@ -182,10 +190,18 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
 === SHOT 1  T II, tube 1, salvo 1, 1942-06-15 ===================
   Inputs    magnetic pistol, set 4.0 m, 30 kn, wind 0.4 m/s, 50.0 N, multiplier 1.0
             magnetic_pistol: withdrawn on this date: works as impact
-  Launch    rolled 1.87, faults cover 0 to 3.00 -> dead_torpedo
-            dead_torpedo       3.00%    0.00 -  3.00   <<<
-  Rolls     dud: rolled 23.91 -> fails if it hits below 6 degrees (below 6: 100.00%, 10: 50.00%, 90: 0.50%)
-            no_keel_explosion: rolled 61.05 -> works (2.00%)
+  Launch    rolled 3.21, faults cover 0 to 4.25 -> dead_torpedo
+            circular_run       0.50%    0.00 -  0.50
+            turns_back         0.25%    0.50 -  0.75
+            veers_off          0.25%    0.75 -  1.00
+            erratic_run        0.50%    1.00 -  1.50
+            surface_runner     1.00%    1.50 -  2.50
+            too_deep           0.50%    2.50 -  3.00
+            premature          0.00%    3.00 -  3.00
+            dead_torpedo       0.75%    3.00 -  3.75   <<<
+            launch_failure     0.50%    3.75 -  4.25
+  Rolls     dud: rolled 63.91 -> fails if it hits below 6 degrees (below 6: 100.00%, 10: 50.00%, 90: 0.50%)
+            no_keel_explosion: rolled 61.05 -> works (1.00%)
      0.0 s  launched: run 0.0 m, depth 0.2 m, 30.0 kn
      0.0 s  magnetic_pistol: withdrawn: explodes only on contact
      0.0 s  dead_torpedo: range set to 0 m
