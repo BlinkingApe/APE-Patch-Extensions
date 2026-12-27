@@ -29,7 +29,7 @@ bool early(const Date& d) {
 // The Launch Faults, in the order their shares of the roll are laid out.
 constexpr const LaunchFaultRule* kLaunchFaults[] = {
     &kCircularRun, &kTurnsBack, &kVeersOff, &kHomingFailure, &kErraticRun, &kSurfaceRunner,
-    &kTooDeep, &kPremature, &kDeadTorpedo, &kLaunchFailure, &kStopsEarly,
+    &kTooDeep, &kPremature, &kProgramFailure, &kDeadTorpedo, &kLaunchFailure, &kStopsEarly,
 };
 
 const LaunchFaultRule* rule_of(LaunchFault fault) {
@@ -123,6 +123,12 @@ bool is_g7a(TorpedoType t) {
 bool is_g7e(TorpedoType t) {
   return t == TorpedoType::T2 || t == TorpedoType::T3 || t == TorpedoType::Fat2 ||
          t == TorpedoType::Lut2;
+}
+
+bool is_lut(TorpedoType t) { return t == TorpedoType::Lut1 || t == TorpedoType::Lut2; }
+
+bool has_pattern(TorpedoType t) {
+  return is_lut(t) || t == TorpedoType::Fat1 || t == TorpedoType::Fat2;
 }
 
 bool g7a_fast(const ShotInputs& in) {
@@ -317,13 +323,19 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   }
   if (const LaunchFaultRule* const r = rule_of(plan.launch)) {
     const std::string purpose = std::string(r->name) + " form";
-    plan.form = forced && forced->form >= 0
-                    ? forced->form
-                    : form_at(r->forms, roll_pct(seed, shot, purpose.c_str()));
+    Forms possible = r->forms;
+    for (int i = 0; i < kMaxForms; ++i)
+      if (r->has_form && !r->has_form(in.type, i)) possible[i].parts = 0;
+    const int wanted = forced ? forced->form : -1;
+    const bool can = wanted >= 0 && possible[wanted].parts > 0;
+    if (wanted >= 0 && !can)
+      plan.not_possible.push_back(std::string(r->name) + ":" + r->forms[wanted].name);
+    plan.form = can ? wanted : form_at(possible, roll_pct(seed, shot, purpose.c_str()));
   }
   if (plan.launch == LaunchFault::LaunchFailure)
     plan.blocked_s = rolled_between(plan, "launch_failure block", 120, 300);
   order_depth_error(settings, in, plan);
+  order_pattern_drift(settings, in, plan);
   return plan;
 }
 
@@ -427,6 +439,7 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
     out.rows.push_back(r);
     start_magnetic_pistol(moment);
     start_depth_error(moment);
+    start_pattern_drift(moment);
     if (fault) fault->step(moment);
   } else {
     check_step(run, now);
@@ -450,8 +463,12 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
       out.rows.push_back(r);
     }
     step_chain(moment);
-    if (fault && !run.touched && !run.stopped && !run.check.expected.explodes) fault->step(moment);
+    if (!run.touched && !run.stopped && !run.check.expected.explodes) {
+      if (fault) fault->step(moment);
+      go_on_drifting(moment);
+    }
   }
+  follow_pattern(run.check, now);
   if (!run.check.expected.explodes) step_wake(moment);
   if (!run.check.expected.explodes) step_end_of_run(moment, dt_s);
   run.last = now;

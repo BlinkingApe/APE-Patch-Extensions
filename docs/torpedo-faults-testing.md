@@ -64,10 +64,11 @@ one repeats for all later shots.
 | `turns_back` | Turns round once, then runs straight on |
 | `veers_off` | Turns 10 to 60 degrees once, then runs straight on |
 | `homing_failure` | T IV, T V and T XI only. Forms: `depth` (2 to 4 m too deep or too shallow from the start; it still homes). From 400 m on, instead of homing: `circle`, `veer` (10 to 60 degrees once, then straight on), `own_boat` (homes on your own boat, but keeps its depth, so it passes over one that has dived deep) |
-| `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both` |
+| `erratic_run` | Swings about its depth or course. Forms: `hunt` (in depth), `snake` (from side to side), `both`. A FAT or LUT only hunts, and its pattern goes on |
 | `surface_runner` | Forms: `flat` runs along the surface; `leap` leaves the water 1 to 3 times, then dives to 10-15 m and stays there |
 | `too_deep` | Runs 1 to 3 m deeper, on top of its depth error |
 | `premature` | Explodes on the way: after arming, and before 90% of the way to the target. Without a locked target within its range: before 60% of its range |
+| `program_failure` | FAT and LUT only, when the pattern should begin. Forms: `circle` (to the end of its range), `mirror` (the same pattern to the other side), `straight` (never begins it) |
 | `dead_torpedo` | Leaves the tube and sinks |
 | `launch_failure` | The shot doesn't leave the tube, and nothing says so. That torpedo can't be fired for 2 to 5 minutes of game time; the other tubes work |
 | `stops_early` | T VII only: stops at 20 to 90% of its range and sinks |
@@ -114,6 +115,7 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `premature_late_g7e` | 1 | T II, T III, FAT II, LUT II from 1 December 1942 |
 | `premature_late_g7e_rough` | 6 | Instead of that one, with wind above 10 m/s until 31 July 1943 |
 | `premature_homing` | 2 | T V, T XI, whatever the pistol setting |
+| `program_failure_late` | 4 *est.* | FAT and LUT from 1 June 1940. None before |
 | `dead_torpedo_early` | 3 | As for `circular_run_early` |
 | `dead_torpedo_late` | 3 | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
@@ -195,7 +197,10 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
   magnetic pistol is withdrawn.
 - **Standing**: errors every torpedo of that kind has, if there are any. `depth_error` is how
   much deeper than set it runs. It never lifts a torpedo above 1 m, so the change can turn out
-  smaller; the line after the launch says to what depth it steers.
+  smaller; the line after the launch says to what depth it steers. `pattern_drift` is how much
+  deeper a FAT or LUT runs in the turns of its pattern, and for a LUT also by how much the
+  whole pattern is turned (plus is to port) and how much wider its turns to port are. Only
+  the first turn gets a line of its own.
 - **Launch**: one roll, and the share of it that each fault has. A fault that can't happen to
   this type is left out. `off` means its group is switched off in APE.
 - **Rolls**: made in advance. They only show if the case arises, for instance a hit.
@@ -250,8 +255,9 @@ trace files and `ape_act.log`. Typical ones:
 
 The check doesn't see everything:
 
-- A FAT, LUT or homing torpedo steers by itself, so its course isn't checked until a fault
-  takes over the steering. From then on it is.
+- A homing torpedo steers by itself, so its course isn't checked until a fault takes over the
+  steering. From then on it is. A FAT or LUT is checked against its pattern, but not for how
+  wide its turns are.
 - An explosion within 40 m of a ship's hull always counts as a hit.
 - The trace doesn't know the angle of a hit. It gives the angle below which that torpedo
   fails.
