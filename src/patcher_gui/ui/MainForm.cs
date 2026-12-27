@@ -64,6 +64,10 @@ namespace ApePatcher.Ui
         CheckBox zoneOn;
         Label zoneTitle, zoneState;
 
+        // no contact prompt
+        CheckBox contactOn;
+        Label contactTitle, contactState;
+
         class DepthField
         {
             public NumericUpDown Box;
@@ -426,6 +430,18 @@ namespace ApePatcher.Ui
             tips.SetToolTip(zoneTitle, zoneTip);
             tips.SetToolTip(zoneState, zoneTip);
 
+            // ---- no contact prompt
+            contactOn = new CheckBox();
+            contactOn.AutoSize = true;
+            contactOn.Text = "";
+            contactTitle = Widgets.Label("No contact prompt", Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(contactOn, contactTitle));
+            contactOn.CheckedChanged += delegate { if (!binding) { desired.NoContactPromptApplied = contactOn.Checked; Sync(); } };
+
+            contactState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            contactState.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(contactState);
+
             return column;
         }
 
@@ -569,6 +585,7 @@ namespace ApePatcher.Ui
             order.AddRange(torpedoGroups);
             order.Add(torpedoRate);
             order.Add(zoneOn);
+            order.Add(contactOn);
             order.Add(apply);
             for (int i = 0; i < order.Count; i++)
             {
@@ -678,6 +695,7 @@ namespace ApePatcher.Ui
                 RenderDepth(install, supported);
                 RenderTorpedoes(install, supported);
                 RenderZoneFix(install, supported);
+                RenderContactPrompt(supported);
                 RenderReview();
                 RenderApplyButton();
             }
@@ -727,6 +745,15 @@ namespace ApePatcher.Ui
                 : string.Join(" ", leftAlone.ToArray());
             Widgets.SetWrappedText(crushNote, problem, crushNote.Width);
             crushNote.Visible = problem.Length > 0;
+        }
+
+        void RenderContactPrompt(bool supported)
+        {
+            contactOn.Enabled = supported;
+            contactOn.Checked = desired.NoContactPromptApplied;
+            contactTitle.ForeColor = supported ? SystemColors.ControlText : Look.Dim;
+            Widgets.SetWrappedText(contactState, supported ? Review.ContactPromptText
+                : "Unavailable — APE does not recognise this install.", contactState.Width);
         }
 
         void RenderZoneFix(InstallReport install, bool supported)

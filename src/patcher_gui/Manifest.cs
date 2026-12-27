@@ -136,6 +136,7 @@ namespace ApePatcher
     {
         public const string HullPatchId = "hull-repair";
         public const string DieselPatchId = "diesel-damage";
+        public const string ContactPromptPatchId = "no-contact-prompt";
         public const string DepthStressStructId = "depth-stress";
         public const string FeatureFlagsStructId = "feature-flags";
         public const string TorpedoFaultsStructId = "torpedo-faults";

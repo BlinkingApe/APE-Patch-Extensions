@@ -98,6 +98,23 @@ def off(va):
     return va - VA_TO_FILE
 
 
+# sh3.exe's own .text (0x401000-0x51D000) sits at its RVA in the file, unlike
+# h.sie's appended sections above.
+TEXT_TO_FILE = 0x400000
+TEXT_END = 0x51D000
+
+# The Contact Prompt's function, from its shared "handled, show nothing" exit at
+# 0x47DC1B to the test of the saved default action (docs/re-notes/13).
+CONTACT_PROMPT_EXIT = (
+    "5f5d5eb0015bc20400"      # 47DC1B pop edi/ebp/esi; mov al,1; pop ebx; ret 4
+    "e85765060084c074ee"      # 47DC24 surface targets: can the deck gun engage?
+    "8b0db04954008b91d80000008b8a3c080000e8bcd9ffffebd1"
+)
+CONTACT_PROMPT_ASK = "e875100900"   # 47DC46 call GetGameplaySettings
+CONTACT_PROMPT_SKIP = "ebd3909090"  # 47DC46 jmp 0x47DC1B; nops
+CONTACT_PROMPT_TEST = "8b8cb8a000000085c9741d"  # 47DC4B the saved default; 0 -> show
+
+
 # Ticket 13: APE no longer identifies a specific sh3.exe build. Every site's
 # offset below was proven against OAE 1.5.2 (h.sie v 1.6E1) and re-confirmed
 # byte-identical in KC 2.5 (h.sie v 1.6B1) -- docs/re-notes/05-kc25-admission-
@@ -201,7 +218,7 @@ def exe_site(sid, va, original, context, field=None, source=None,
         "store": "sh3.exe",
         "encoding": encoding,
         "va": "0x%06X" % va,
-        "offset": off(va),
+        "offset": va - TEXT_TO_FILE if va < TEXT_END else off(va),
         "original": original,
         "context": [[at, b] for at, b in context],
     }
@@ -533,6 +550,24 @@ def build(ape_act):
         ],
     }
 
+    contact = {
+        "id": "no-contact-prompt",
+        "name": "No contact prompt",
+        "flagIndex": None,
+        "sites": [
+            exe_site(
+                "contact-prompt-skip", 0x47DC1B,
+                original=CONTACT_PROMPT_EXIT + CONTACT_PROMPT_ASK + CONTACT_PROMPT_TEST,
+                context=[(0, CONTACT_PROMPT_EXIT), (48, CONTACT_PROMPT_TEST)],
+                encoding="fixed-rewrite",
+                replacement=CONTACT_PROMPT_EXIT + CONTACT_PROMPT_SKIP + CONTACT_PROMPT_TEST,
+                note="leaves the sighting handler before it reads the saved "
+                     "default action, by the exit 'Maintain current orders' "
+                     "takes: no prompt, and no saved Engage or Dive either",
+            ),
+        ],
+    }
+
     return {
         "schema": 2,
         "generator": "tools/re-static/gen_manifest.py",
@@ -541,7 +576,7 @@ def build(ape_act):
         "versionStringOffset": off(0x63CC00),
         "versionStringLength": 7,
         "clobberedAddresses": ["0x%06X" % a for a in CLOBBERED],
-        "patches": [hull, diesel],
+        "patches": [hull, diesel, contact],
         "apeAct": ape_act,
     }
 

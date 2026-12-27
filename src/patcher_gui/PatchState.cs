@@ -80,6 +80,10 @@ namespace ApePatcher
         // [ElectricEngine1] Father 24 -> 30. No values, only on or off.
         public bool MotorZoneFixApplied;
 
+        // No contact prompt (.scratch/no-contact-prompt): the box that asks what to do
+        // when a unit is first sighted. No values, only on or off.
+        public bool NoContactPromptApplied;
+
         public bool CrushTimeValid
         {
             get { return CrushTime >= CrushTimeMin && CrushTime <= CrushTimeMax; }

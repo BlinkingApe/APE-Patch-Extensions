@@ -34,6 +34,10 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
   there repairs it. This optional fix sets it back to 30, keeping the
   original as `Zones.cfg.ape-orig` for the revert. Without it, send your
   repair team to the bow quarters to fix the starboard motor.
+- **No contact prompt** — the game no longer stops to ask what to do ("MERCHANT
+  SPOTTED!": engage, maintain orders or dive) when a warship, merchant,
+  submarine or aircraft is sighted. The boat keeps its current orders, even if
+  you saved another default action. The crew still reports normally.
 - **h.sie's clock code** — Depth stress reads the game clock through a small
   cave of h.sie's in `sh3.exe` (at `0x004C2115`, mirroring the clock to
   `0x0063FF80`). Some installs' `sh3.exe` lack it, GWX-KC 2.5's among them.

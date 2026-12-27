@@ -64,6 +64,10 @@ A Torpedo Fault that can only happen once the torpedo reaches a certain point, s
 The testing record of one shot: every chance, roll and outcome. Off by default.
 _Avoid_: "log" (that is `ape_act.log`)
 
+**Contact Prompt**:
+The box stock shows when the crew first sights a unit that one of the boat's guns could engage: "MERCHANT SPOTTED!" and so on, with Engage target, Maintain current orders, Dive to periscope depth, and a tick box that saves the answer as the default for that type of unit. Separate from the crew's sighting report. APE's "No contact prompt" removes the box and ignores saved defaults.
+_Avoid_: "popup", "contact message"
+
 **AOB pattern scan** (array-of-bytes scan):
 Resolving an address at runtime by searching loaded process memory for a byte signature (with wildcards for bytes expected to vary), rather than trusting a fixed offset found once and hardcoded. `ape.act` uses it to anchor the pointer chains it follows to the live values it reads/writes (player boat, depth, hull HP, mission clock, and per-feature values like the diesel/electric-engine damage floats). Since stock sh3.exe never moves, the payoff is self-verification: a patch that shifts an anchor makes the scan miss, and APE fails inert rather than misreading.
 _Avoid_: "hardcoded offset" for `ape.act`'s runtime anchors — the alternative it deliberately avoids. Not a project-wide rule: the GUI patcher's static file edits legitimately use fixed offsets, verified per-site by context bytes at write time rather than a whole-file identity check (ADR-0007, narrowed by ADR-0009).
