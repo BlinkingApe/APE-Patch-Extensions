@@ -78,6 +78,7 @@ class ShotTable {
       }
   }
 
+  std::vector<Shot>& all() { return entries_; }
   std::size_t size() const { return entries_.size(); }
 
  private:

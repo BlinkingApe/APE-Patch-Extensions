@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "mods/torpedo_faults/chain_explosion.hpp"
 #include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/loaded_torpedo.hpp"
@@ -2882,6 +2883,221 @@ TEST_CASE("a salvo keeps its number when its first shots don't leave the tube") 
   CHECK(salvos.begins(single, 0, 8, 1001));
   salvos.refused();
   CHECK(salvos.begins(salvo, 0, 9, 1001));
+}
+
+// -- a premature sets off its salvo -------------------------------------------
+
+namespace {
+
+// Torpedoes running side by side on a northerly course. A salvo's shots are ordered one
+// after another; the game steps the torpedoes in that order.
+struct SideBySide {
+  struct Setup {
+    const char* fault = "none";
+    float x = 0;
+    bool new_salvo = false;  // the first shot always starts one
+    bool armed = true;
+    bool launched = true;
+    float speed_kn = 30;
+  };
+  tf::ShotTable table;
+  std::vector<Setup> setups;
+  std::vector<char> ids;  // stand for the torpedoes
+  std::vector<int> explosions;
+  std::vector<bool> gone;
+  std::vector<std::vector<tf::TraceRow>> rows;
+  std::vector<tf::Point> at;
+
+  explicit SideBySide(const std::vector<Setup>& s, bool forced = true, std::uint32_t seed = 21,
+                      const tf::Settings& settings = tf::kDefaultSettings,
+                      const tf::Rates& rates = tf::Rates())
+      : setups(s), ids(s.size()), explosions(s.size()), gone(s.size()), rows(s.size()), at(s.size()) {
+    for (std::size_t i = 0; i < s.size(); ++i) {
+      tf::Shot& shot = table.start(&ids[i], i == 0 || s[i].new_salvo);
+      const tf::Forced f = *tf::parse_text_file(std::string("[Trace]\nFaultTrace=1\nForceFaults=") +
+                                                s[i].fault).options.forced(1);
+      shot.plan = tf::order_shot(settings, seed, shot.number,
+                                 magnetic(TorpedoType::T2, {1940, 1, 1}), &f, rates);
+      if (!forced) shot.plan.forced = false;  // the chain then rolls
+      shot.plan.depth_error_m = 0;            // these keep the depth they are set to
+    }
+  }
+  tf::Shot& shot(std::size_t i) { return *table.find(&ids[i]); }
+
+  // One step for every torpedo that is under way. One that explodes is gone at once.
+  void step(float run_m) {
+    for (std::size_t i = 0; i < setups.size(); ++i) {
+      if (gone[i] || !setups[i].launched) continue;
+      tf::TorpedoState now;
+      now.run_m = run_m;
+      now.speed_kn = setups[i].speed_kn;
+      now.depth_m = now.set_depth_m = 4;
+      now.range_m = 5000;
+      now.arming_m = 250;
+      now.magnetic = true;
+      now.armed = setups[i].armed && run_m > now.arming_m;
+      now.at = at[i] = {setups[i].x, run_m};
+      tf::Shot& s = shot(i);
+      tf::StepResult r = tf::step(s.number, s.plan, s.run, now, 0.05f);
+      for (const tf::TraceRow& row : tf::start_chain(s, table, [this](const void* t) {
+             // The game's zero point has moved since the torpedoes' last steps.
+             const tf::Point p = at[static_cast<const char*>(t) - ids.data()];
+             return std::optional<tf::Point>({p.x + 5000, p.z - 3000});
+           }))
+        r.rows.push_back(row);
+      rows[i].insert(rows[i].end(), r.rows.begin(), r.rows.end());
+      if (written(r, tf::Field::ExplodeNow) != 1) continue;
+      ++explosions[i];
+      gone[i] = true;
+      if (!keep_entries) table.drop(&ids[i]);
+    }
+  }
+  bool keep_entries = false;
+  // Launches them all; that shot's premature then comes at this run.
+  SideBySide& premature_at(std::size_t i, float run_m) {
+    if (!shot(i).run.launched) step(0);
+    shot(i).run.check.expected.explodes_at_m = run_m;
+    return *this;
+  }
+  // To beyond where any premature explodes.
+  SideBySide& go() {
+    if (!shot(0).run.launched) step(0);
+    for (float run_m = 5; run_m < 3100; run_m += 5) step(run_m);
+    return *this;
+  }
+};
+using Exploded = std::vector<int>;
+const char* const kFirst = "premature+chain_explosion";
+
+}  // namespace
+
+TEST_CASE("chain: a premature sets off both neighbours on one side, once each") {
+  CHECK((SideBySide({{kFirst, 0}, {"none", 40}, {"none", 80}}).go().explosions == Exploded{1, 1, 1}));
+  // Also when it is the last of the salvo, whose neighbours have had their step.
+  CHECK((SideBySide({{"none", -80}, {"none", -40}, {kFirst, 0}}).go().explosions ==
+         Exploded{1, 1, 1}));
+}
+
+TEST_CASE("chain: a neighbour explodes in its own next step, not in the premature's") {
+  SideBySide s({{"none", 40}, {kFirst, 0}});
+  float run_m = 0;
+  while (!s.gone[1] && run_m < 3100) s.step(run_m += 5);
+  CHECK((s.explosions == Exploded{0, 1}));
+  s.step(run_m += 5);
+  CHECK((s.explosions == Exploded{1, 1}));
+}
+
+TEST_CASE("chain: only within 100 m") {
+  CHECK((SideBySide({{kFirst, 0}, {"none", 99}, {"none", -101}}).go().explosions ==
+         Exploded{1, 1, 0}));
+}
+
+TEST_CASE("chain: not one that is unarmed, still in its tube, stopped, or of another salvo") {
+  const SideBySide::Setup first = {kFirst, 0};
+  SideBySide::Setup unarmed = {"none", 20}, in_tube = unarmed, stopped = unarmed, other = unarmed;
+  unarmed.armed = false;
+  in_tube.launched = false;
+  stopped.speed_kn = 0;
+  other.new_salvo = true;
+  CHECK((SideBySide({first, unarmed, in_tube, stopped, {"none", 30}, other}).go().explosions ==
+         Exploded{1, 0, 0, 0, 1, 0}));
+}
+
+TEST_CASE("chain: a torpedo that a chain set off starts none itself") {
+  // The third is out of the first one's reach, but not of the second's.
+  for (const char* second : {"none+chain_explosion", kFirst}) {
+    SideBySide s({{kFirst, 0}, {second, 80}, {"none", 160}});
+    s.premature_at(0, 300);
+    if (second == kFirst) s.premature_at(1, 600);
+    CHECK((s.go().explosions == Exploded{1, 1, 0}));
+  }
+}
+
+TEST_CASE("chain: only a salvo's first premature starts one") {
+  // The second is too far off to be set off, and explodes later on its own.
+  SideBySide s({{kFirst, 0}, {kFirst, 300}, {"none", 340}});
+  s.premature_at(0, 300).premature_at(1, 600).go();
+  CHECK((s.explosions == Exploded{1, 1, 0}));
+}
+
+TEST_CASE("chain: a premature without chain_explosion forced sets off nothing, nor does another fault") {
+  CHECK((SideBySide({{"premature", 0}, {"none", 20}}).go().explosions == Exploded{1, 0}));
+  CHECK((SideBySide({{"dud+chain_explosion", 0}, {"none", 20}}).go().explosions == Exploded{0, 0}));
+}
+
+TEST_CASE("chain: a neighbour that loses its pistol before its next step doesn't explode") {
+  SideBySide s({{"none", 40}, {kFirst, 0}});
+  float run_m = 0;
+  while (!s.gone[1] && run_m < 3100) s.step(run_m += 5);
+  s.setups[0].armed = false;
+  s.step(run_m += 5);
+  CHECK((s.explosions == Exploded{0, 1}));
+  CHECK(ok(tf::end_rows(1, s.shot(0).plan, s.shot(0).run, {}).back().detail));
+}
+
+TEST_CASE("chain: half the neighbours, each on its own roll, by rate, group and text file") {
+  const auto pct = [](const tf::Settings& settings, const tf::Rates& rates) {
+    int set_off = 0, both = 0;
+    const int salvos = 1000;
+    for (int seed = 1; seed <= salvos; ++seed) {
+      SideBySide s({{"premature", 0}, {"none", 40}, {"none", -40}}, false,
+                   static_cast<std::uint32_t>(seed), settings, rates);
+      s.premature_at(0, 300);
+      for (const float run_m : {299.0f, 301.0f, 302.0f}) s.step(run_m);
+      REQUIRE(s.explosions[0] == 1);
+      set_off += s.explosions[1] + s.explosions[2];
+      both += s.explosions[1] && s.explosions[2];
+    }
+    return std::pair<double, double>(100.0 * set_off / (2 * salvos), 100.0 * both / salvos);
+  };
+  tf::Settings settings = tf::kDefaultSettings;
+  tf::Rates rates;
+  CHECK(pct(settings, rates).first == doctest::Approx(50).epsilon(0.08));
+  CHECK(pct(settings, rates).second == doctest::Approx(25).epsilon(0.16));
+  settings.multiplier = 0.5f;
+  CHECK(pct(settings, rates).first == doctest::Approx(25).epsilon(0.16));
+  settings.multiplier = 3;
+  CHECK(pct(settings, rates).first == 100);
+  settings.pistol = 0;
+  CHECK(pct(settings, rates).first == 0);
+  const tf::ParsedText p = tf::parse_text_file("[Rates]\nchain_explosion=0\n");
+  CHECK(p.notes.empty());
+  CHECK(pct(tf::kDefaultSettings, p.options.rates).first == 0);
+}
+
+TEST_CASE("chain: the trace gives each neighbour's distance and roll, and who set it off") {
+  SideBySide::Setup unarmed = {"none", 60}, in_tube = unarmed;
+  unarmed.armed = false;
+  in_tube.launched = false;
+  SideBySide s({{kFirst, 0}, {"none", 40}, {"none", 130}, unarmed, in_tube});
+  s.keep_entries = true;
+  s.go();
+  std::vector<std::string> said;
+  for (const tf::TraceRow& r : s.rows[0])
+    if (r.name == std::string("chain_explosion"))
+      said.push_back(std::string(r.kind) + "|" + r.chance_pct + "|" + r.rolled + "|" + r.happened +
+                     "|" + r.detail);
+  CHECK((said == std::vector<std::string>{"did||||shot 2, 40 m away: in reach",
+                                          "did||||shot 3, 130 m away: too far",
+                                          "did||||shot 4, 60 m away: not armed",
+                                          "did||||shot 5: still in its tube"}));
+  CHECK(line_of(s.rows[1], "chain_explosion")
+            .find("\troll\tchain_explosion\t50.00\tforced\tyes\tshot 1 exploded 40 m away\n") !=
+        std::string::npos);
+  const tf::TraceRow result = tf::end_rows(2, s.shot(1).plan, s.shot(1).run, {}).back();
+  CHECK(result.name == "chain_explosion");
+  CHECK(ok(result.detail));
+}
+
+TEST_CASE("chain: a neighbour with a premature of its own to come counts as set off") {
+  SideBySide s({{kFirst, 0}, {"premature", 40}});
+  s.keep_entries = true;
+  s.premature_at(0, 300).premature_at(1, 600);
+  for (const float run_m : {299.0f, 301.0f}) s.step(run_m);
+  const tf::TraceRow result = tf::end_rows(2, s.shot(1).plan, s.shot(1).run, {}).back();
+  CHECK((s.explosions == Exploded{1, 1}));
+  CHECK(result.name == "chain_explosion");
+  CHECK(ok(result.detail));
 }
 
 // -- the block after a failure to launch -------------------------------------

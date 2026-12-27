@@ -62,6 +62,7 @@ struct Forced {
   bool dud = false;
   int form = -1;  // of the launch fault; -1 = roll it
   bool no_keel_explosion = false;
+  bool chain_explosion = false;  // if it is a premature, it sets off all it can
   bool end_of_run = false;
   bool wake_explosion = false;
 };
@@ -192,6 +193,12 @@ struct Plan {
     bool forced;
   };
   std::optional<Wake> wake;
+  // The same for each torpedo near this one, if this one is a premature.
+  struct Chain {
+    double pct;
+    bool forced;
+  };
+  std::optional<Chain> chain;
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
@@ -285,6 +292,14 @@ struct Snake {
   double until_s = 0;
 };
 
+// The premature that may set a torpedo off in its next step (chain_explosion.hpp).
+struct NearPremature {
+  int shot = 0;
+  float away_m = 0;
+  double pct = 0;
+  bool forced = false;
+};
+
 // A ship's speed isn't known. This works it out from where the ship is, step by step.
 struct ShipTrack {
   const void* id = nullptr;
@@ -316,6 +331,8 @@ struct RunState {
   double aims_again_s = 0;  // when a torpedo that homes on a point takes its next aim
   Hunt hunt;
   Snake snake;
+  std::optional<NearPremature> near_premature;
+  bool chain_over = false;  // its salvo has had its first premature: no other starts a chain
   TorpedoState last;
   float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;
