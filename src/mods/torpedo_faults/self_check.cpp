@@ -42,7 +42,6 @@ bool strays(SelfCheck::Slack& slack, const std::optional<float>& target, float o
 
 // How far a circling torpedo should have turned by now, in degrees.
 float planned_turn(const Circle& c, const TorpedoState& now) {
-  constexpr float kDegreesPerRadian = 57.2957795f;
   return (now.run_m - c.from_run_m) / c.radius_m * kDegreesPerRadian;
 }
 // How far it has turned, less that.

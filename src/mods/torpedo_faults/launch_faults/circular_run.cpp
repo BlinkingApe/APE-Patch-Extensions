@@ -9,11 +9,7 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Early: return Chance{rates.circular_run_early, ""};
-    case Column::Late: return Chance{rates.circular_run_late, ""};
-    default: return std::nullopt;
-  }
+  return chance_by_column(in, rates.circular_run_early, rates.circular_run_late, {}, {});
 }
 
 enum { kAtOnce, kLater };
@@ -25,11 +21,8 @@ void step(Moment& m) {
       m.plan.form == kAtOnce ? 10 : rolled_between(m.plan, "circular_run start", 50, 500);
   if (m.now.run_m < from) return;
   m.run.fault_begun = true;
-  const int side = rolled_side(m.plan, "circular_run side");
-  const float radius = rolled_between(m.plan, "circular_run radius", kCircleMinM, kCircleMaxM);
-  circle(m, side, radius);
-  m.did(kCircularRun.name,
-        text("to %s, radius %.0f m, from %.0f m of run", side_name(side), radius, m.now.run_m));
+  const std::string how = rolled_circle(m, kCircularRun.name);
+  m.did(kCircularRun.name, how + text(", from %.0f m of run", m.now.run_m));
 }
 
 }  // namespace

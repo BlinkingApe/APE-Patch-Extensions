@@ -41,14 +41,9 @@ Chance in_weather(const ShotInputs& in, const Rates& rates) {
 }
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Homing: return Chance{rates.surface_runner_homing, ""};
-    case Column::T4: return Chance{rates.surface_runner_t4, ""};
-    case Column::Early:
-    case Column::Late: break;
-  }
-  if (in.type == TorpedoType::T7) return Chance{rates.surface_runner_late, ""};
-  return in_weather(in, rates);
+  if (is_g7a(in.type) || is_g7e(in.type)) return in_weather(in, rates);
+  return chance_by_column(in, {}, rates.surface_runner_late, rates.surface_runner_homing,
+                          rates.surface_runner_t4);
 }
 
 void step_flat(Moment& m) {

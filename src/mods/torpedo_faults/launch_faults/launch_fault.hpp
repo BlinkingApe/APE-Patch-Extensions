@@ -107,11 +107,16 @@ constexpr float kMetresPerSecondPerKnot = 0.515f;  // the game's own
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };
 Column column_of(const ShotInputs& in);
+// The chance from this torpedo's column. An empty one means that it can't happen to it.
+std::optional<Chance> chance_by_column(const ShotInputs& in, std::optional<double> early,
+                                       std::optional<double> late, std::optional<double> homing,
+                                       std::optional<double> t4);
 bool is_g7a(TorpedoType type);  // T I, FAT I and LUT I
 bool is_g7e(TorpedoType type);  // T II, T III, FAT II and LUT II
 bool is_lut(TorpedoType type);
 bool has_pattern(TorpedoType type);  // FAT and LUT
 // A G7a on the fastest of its three speeds, 44 knots.
+bool g7a_fast(TorpedoType type, float speed_kn);
 bool g7a_fast(const ShotInputs& in);
 
 // Wind above 10 m/s.

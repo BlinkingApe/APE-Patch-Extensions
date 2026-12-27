@@ -8,19 +8,11 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> turns_back_chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Early: return Chance{rates.turns_back_early, ""};
-    case Column::Late: return Chance{rates.turns_back_late, ""};
-    default: return std::nullopt;
-  }
+  return chance_by_column(in, rates.turns_back_early, rates.turns_back_late, {}, {});
 }
 
 std::optional<Chance> veers_off_chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Early: return Chance{rates.veers_off_early, ""};
-    case Column::Late: return Chance{rates.veers_off_late, ""};
-    default: return std::nullopt;
-  }
+  return chance_by_column(in, rates.veers_off_early, rates.veers_off_late, {}, {});
 }
 
 void turn_once(Moment& m, const char* name, float least_deg, float most_deg) {

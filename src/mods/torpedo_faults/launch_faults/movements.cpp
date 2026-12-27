@@ -52,8 +52,15 @@ void circle(Moment& m, int side, float radius_m) {
   m.run.check.expected.circle = Circle{side, radius_m, m.now.run_m, m.now.yaw_deg};
 }
 
+std::string rolled_circle(Moment& m, const char* fault) {
+  const std::string of = fault;
+  const int side = rolled_side(m.plan, (of + " side").c_str());
+  const float radius = rolled_between(m.plan, (of + " radius").c_str(), 95, 170);
+  circle(m, side, radius);
+  return text("to %s, radius %.0f m", side_name(side), radius);
+}
+
 void aim_at(Moment& m, Point target) {
-  constexpr float kDegreesPerRadian = 57.2957795f;
   // A yaw of 0 is north, and port is positive.
   const float bearing =
       std::atan2(m.now.at.x - target.x, target.z - m.now.at.z) * kDegreesPerRadian;

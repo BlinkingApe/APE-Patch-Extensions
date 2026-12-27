@@ -36,17 +36,17 @@ void order_magnetic_pistol(const Settings& settings, const ShotInputs& in, const
 
 void start_magnetic_pistol(Moment& m) {
   m.run.set_to_magnetic = m.now.magnetic;
-  if (!m.now.magnetic || !(m.plan.magnetic_withdrawn || m.plan.no_keel_explosion)) return;
+  if (!m.now.magnetic || !(m.run.magnetic_withdrawn || m.plan.no_keel_explosion)) return;
   m.write(Field::Magnetic, 0);
   m.run.check.expected.impact_only = true;
-  if (m.plan.magnetic_withdrawn)
+  if (m.run.magnetic_withdrawn)
     m.did("magnetic_pistol", "withdrawn: explodes only on contact");
   else
     m.did(kNoKeelName, "magnetic part off: explodes only on contact");
 }
 
 bool counts_as_magnetic(const Plan& plan, const RunState& run) {
-  return run.set_to_magnetic && !plan.magnetic_withdrawn && plan.type != TorpedoType::T4;
+  return run.set_to_magnetic && !run.magnetic_withdrawn && plan.type != TorpedoType::T4;
 }
 
 }  // namespace torpedo_faults

@@ -17,34 +17,35 @@ float triangular(float rolled) {
 
 }  // namespace
 
-void order_depth_error(const Settings& settings, const ShotInputs& in, Plan& plan) {
+DepthError depth_error(const Settings& settings, const ShotInputs& in, const Plan& plan) {
+  if (!settings.depth) return {};
   const auto sized = [&](float m) { return standing_error(m, settings, &Settings::depth); };
-  if (!settings.depth) {
-    plan.standing.push_back({kDepthError, true, ""});
-    return;
-  }
   const bool surface_runner = plan.launch == LaunchFault::SurfaceRunner;
   const char* const ignored = surface_runner ? ", ignored by a surface runner" : "";
   const float rolled = static_cast<float>(roll_pct(plan.seed, plan.shot, kDepthError) / 100);
+  DepthError e;
   if (column_of(in) == Column::Early) {
     const float most = sized(g7a_fast(in) ? 1.9f : 2.7f);
-    plan.depth_error_m = rolled * most;
-    plan.standing.push_back(
-        {kDepthError, false,
-         text("%+.1f m (range 0 to +%.2g)%s", plan.depth_error_m, most, ignored)});
+    e.size_m = rolled * most;
+    e.detail = text("%+.1f m (range 0 to +%.2g)%s", e.size_m, most, ignored);
   } else {
     const float most = sized(1.5f);
-    plan.depth_error_m = triangular(rolled) * most;
-    plan.standing.push_back({kDepthError, false,
-                             text("%+.1f m (range -%.2g to +%.2g)%s", plan.depth_error_m, most,
-                                  most, ignored)});
+    e.size_m = triangular(rolled) * most;
+    e.detail = text("%+.1f m (range -%.2g to +%.2g)%s", e.size_m, most, most, ignored);
   }
-  if (surface_runner) plan.depth_error_m = 0;
+  if (surface_runner) e.size_m = 0;
+  return e;
+}
+
+void order_depth_error(const Settings& settings, const ShotInputs& in, Plan& plan) {
+  const DepthError e = depth_error(settings, in, plan);
+  plan.depth_error_m = e.size_m;
+  plan.standing.push_back({kDepthError, !settings.depth, e.detail});
 }
 
 void start_depth_error(Moment& m) {
-  if (m.plan.depth_error_m == 0) return;
-  const float by = m.go_deeper(m.plan.depth_error_m);
+  if (m.run.depth_error_m == 0) return;
+  const float by = m.go_deeper(m.run.depth_error_m);
   m.did(kDepthError, text("%+.1f m: steers to %.1f m", by, m.run.steers_to_m));
 }
 

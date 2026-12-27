@@ -48,6 +48,9 @@ build on drift, so keep the generator and the checked-in manifest in sync.
 
 APE targets `sh3.exe` and reads (never writes)
 h.sie's own flag table — `HsieOptionsSelector` stays the tool for h.sie's
-existing toggles. PRs that widen APE into re-exposing h.sie's flags or
+existing toggles. One exception: while torpedo faults is on, it switches h.sie's
+torpedo failure fix off for single-player shots, by one byte of that table in the
+running game's memory. The file on disk stays as it is (see the status note in
+ADR-0001). PRs that widen APE into re-exposing h.sie's flags or
 supporting unrelated SH3 mod stacks are likely out of scope; open an issue
 first if you're unsure before investing time in one.

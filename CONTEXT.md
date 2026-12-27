@@ -1,6 +1,6 @@
 # APE (Ape's Patch Extensions)
 
-APE is a workflow and tool suite for developing and maintaining runtime engine hacks for a specific, heavily-modified Silent Hunter 3 executable. It works by running its own logic *alongside* the game — reading and writing game memory from an injected module — rather than intercepting, replacing, or routing through stock game functions, and without shipping a rewritten engine or a fully replaced executable.
+APE is a workflow and tool suite for developing and maintaining runtime engine hacks for a specific, heavily-modified Silent Hunter 3 executable. It works by running its own logic *alongside* the game — reading and writing game memory from an injected module — rather than intercepting, replacing, or routing through stock game functions, and without shipping a rewritten engine or a fully replaced executable. One feature is the exception: torpedo faults hooks the game's calls that fire a torpedo, and the per-step and destructor functions of the torpedo classes (see the status note in ADR-0001).
 
 ## Language
 

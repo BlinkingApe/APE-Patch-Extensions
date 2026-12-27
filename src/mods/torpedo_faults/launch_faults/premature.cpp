@@ -47,6 +47,12 @@ void step(Moment& m) {
       m.did(kPremature.name, "dropped: the pistol is set to impact");
       return;
     }
+    // Chosen at a slower speed. A tester's own premature explodes on any date.
+    if (has_setting && m.run.magnetic_withdrawn && !m.plan.forced) {
+      m.run.fault_dropped = true;
+      m.did(kPremature.name, "dropped: the magnetic pistol is withdrawn at this speed");
+      return;
+    }
     settle_where(m);
     return;
   }
