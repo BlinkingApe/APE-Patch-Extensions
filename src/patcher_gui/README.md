@@ -1,8 +1,8 @@
 # APE Patch Extensions — the GUI patcher
 
 One exe, dropped in the SH3 game root. It finds the install by its own location,
-shows what is currently applied, lets the player edit hull repair and diesel
-damage, and commits every change in one verified write. Unchecking a feature and
+shows what is currently applied, lets the player edit hull repair, diesel damage,
+crush time, depth stress and torpedo faults, and commits every change in one verified write. Unchecking a feature and
 applying restores the original bytes exactly — that is the uninstaller.
 
 Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
@@ -12,6 +12,7 @@ Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
 ```
 src\patcher_gui\build.cmd            -> dist\ApePatchExtensions.exe
 src\patcher_gui\build.cmd run        build and launch against the live install
+src\patcher_gui\build.cmd test       a test build: the commit in its name, TEST BUILD in its window
 tests\patcher_gui\run.cmd            the test suite, swept over two cultures
 tests\patcher_gui\run.cmd Session    one class or case
 ```

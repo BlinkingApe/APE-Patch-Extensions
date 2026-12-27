@@ -854,7 +854,7 @@ namespace ApePatcher.Ui
 
             rowPath.Text = "path      " + install.InstallPath;
             rowBuild.Text = "h.sie     " + install.HsieVersion
-                + "   sha " + install.ShortSha + "…" + "   APE " + ApeVersion.Current;
+                + "   sha " + install.ShortSha + "…" + "   APE " + ApeVersion.Shown;
         }
 
         void RenderStats()
