@@ -29,6 +29,7 @@
 #include "ape_act/code_scan.hpp"
 #include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults_settings.hpp"
+#include "mods/torpedo_faults/chain_explosion.hpp"
 #include "mods/torpedo_faults/hsie_fix.hpp"
 #include "mods/torpedo_faults/loaded_torpedo.hpp"
 #include "mods/torpedo_faults/report.hpp"
@@ -535,6 +536,16 @@ void apply(void* torpedo, const Write& w) {
   }
 }
 
+// Safe also for a torpedo that isn't the one now stepping.
+std::optional<Point> position_of(const void* torpedo) {
+  Address scene = 0;
+  Point at;
+  if (!read(reinterpret_cast<Address>(torpedo) + kSceneObject, scene) ||
+      !read(scene + kSceneX, at.x) || !read(scene + kSceneZ, at.z))
+    return std::nullopt;
+  return Point{at.x * kMetresPerUnit, at.z * kMetresPerUnit};
+}
+
 // The ships within `within_m` of a torpedo, the player's own boat included.
 std::vector<Ship> ships_near(void* torpedo, float within_m) {
   std::vector<Ship> near_ones;
@@ -643,6 +654,7 @@ void on_step(void* torpedo, float dt) {
     const StepResult r = step(shot->number, shot->plan, shot->run, now, dt);
     for (const Write& w : r.writes) apply(torpedo, w);
     trace_events(*shot, r.rows);
+    trace_events(*shot, start_chain(*shot, g_state->shots, position_of));
   } catch (...) {
   }
 }

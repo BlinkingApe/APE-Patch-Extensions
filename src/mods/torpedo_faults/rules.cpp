@@ -4,6 +4,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "mods/torpedo_faults/chain_explosion.hpp"
 #include "mods/torpedo_faults/end_of_run.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/magnetic_pistol.hpp"
@@ -233,6 +234,10 @@ bool add_fault_named(const std::string& name, Forced& to) {
     to.no_keel_explosion = true;
     return true;
   }
+  if (name == kChainName) {
+    to.chain_explosion = true;
+    return true;
+  }
   if (name == kEndOfRunName) {
     to.end_of_run = true;
     return true;
@@ -289,6 +294,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   order_dud(settings, seed, shot, in, forced, rates, plan);
   plan.pistol_off = !settings.pistol;
   order_magnetic_pistol(settings, in, forced, rates, plan);
+  order_chain(settings, forced, rates, plan);
   order_wake(settings, in, forced, rates, plan);
   order_end_of_run(settings, in, forced, rates, plan);
   plan.forced = forced != nullptr;
@@ -456,7 +462,8 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
       r.name = "stopped";
       out.rows.push_back(r);
     }
-    if (!run.touched && !run.stopped) {
+    step_chain(moment);
+    if (!run.touched && !run.stopped && !run.check.expected.explodes) {
       if (fault) fault->step(moment);
       go_on_drifting(moment);
     }

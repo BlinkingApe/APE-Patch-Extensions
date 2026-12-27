@@ -75,6 +75,8 @@ struct Rates {
   double no_keel_explosion_early = 7;  // est.
   double no_keel_explosion_late = 2;  // est.
 
+  double chain_explosion = 50;  // est.; for each torpedo near a premature
+
   double wake_explosion = 20;
 
   double end_of_run_homing = 50;
@@ -130,6 +132,7 @@ constexpr RateKey kRateKeys[] = {
     {"dud_late_above_10", &Rates::dud_late_above_10},
     {"no_keel_explosion_early", &Rates::no_keel_explosion_early},
     {"no_keel_explosion_late", &Rates::no_keel_explosion_late},
+    {"chain_explosion", &Rates::chain_explosion},
     {"wake_explosion", &Rates::wake_explosion},
     {"end_of_run_homing", &Rates::end_of_run_homing},
     {"end_of_run_magnetic", &Rates::end_of_run_magnetic},

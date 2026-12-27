@@ -51,6 +51,7 @@ target_include_directories(depth_stress_core PUBLIC src)
 # The rules, the rolls, the shot table, the text file and the trace's format.
 # Pure like depth_stress_core.
 add_library(torpedo_faults_core STATIC
+  src/mods/torpedo_faults/chain_explosion.cpp
   src/mods/torpedo_faults/end_of_run.cpp
   src/mods/torpedo_faults/launch_faults/circular_run.cpp
   src/mods/torpedo_faults/launch_faults/dead_torpedo.cpp

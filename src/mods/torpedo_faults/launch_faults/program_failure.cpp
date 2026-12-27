@@ -1,6 +1,8 @@
 // Program failure: when a FAT or LUT should begin its pattern, it circles, runs the
 // pattern to the wrong side, or never begins it.
 
+#include <cmath>
+
 #include "mods/torpedo_faults/launch_faults/movements.hpp"
 
 namespace ape {
@@ -25,8 +27,15 @@ std::string mirror(Moment& m, const Pattern& right) {
   m.write(Field::PatternHeadingDeg, p.heading_deg);
   m.write(Field::PatternTurnDeg, p.turn_deg);
   m.run.check.expected.pattern = p;
-  const int side = right.heading_deg > m.now.course_deg ? 1 : -1;
-  return text("pattern mirrored, to %s instead of %s", side_name(-side), side_name(side));
+  // Where the first turn should have gone. A FAT's first leg goes straight on, and then it
+  // is the turn after that.
+  constexpr float kStraightOnDeg = 1;
+  float turn = right.heading_deg - right.turn_deg - m.now.course_deg;
+  if (std::fabs(turn) < kStraightOnDeg)
+    turn = right.heading_deg + right.turn_deg - m.now.course_deg;
+  const int side = turn > 0 ? 1 : -1;
+  return text("pattern mirrored, first turn to %s instead of %s", side_name(-side),
+              side_name(side));
 }
 
 void step(Moment& m) {
