@@ -94,8 +94,8 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 
 | Key | Built in | Applies to |
 |---|---|---|
-| `circular_run_early` | 1.5 | T I, T II, T III, FAT and LUT up to 31 May 1940 |
-| `circular_run_late` | 1.5 | The same from 1 June 1940, and the T VII |
+| `circular_run_early` | 1.5 *est.* | T I, T II, T III, FAT and LUT up to 31 May 1940 |
+| `circular_run_late` | 1.5 *est.* | The same from 1 June 1940, and the T VII |
 | `turns_back_early`, `_late` | 0.75 *est.* | As above |
 | `veers_off_early`, `_late` | 0.75 *est.* | As above |
 | `homing_failure_homing` | 5 *est.* | T V, T XI |
@@ -103,9 +103,9 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `erratic_run_early_g7a` | 7 *est.* | T I, FAT I, LUT I up to 31 May 1940 |
 | `erratic_run_early_g7e` | 3 *est.* | T II, T III, FAT II, LUT II up to 31 May 1940 |
 | `erratic_run_late` | 2 *est.* | All of these from 1 June 1940, and the T VII |
-| `surface_runner_early` | 4 | As for `circular_run_early` |
-| `surface_runner_late` | 4 | As for `circular_run_late` |
-| `surface_runner_winter` | 6 | Instead of these two from December to March north of 55 N, but not for the T VII |
+| `surface_runner_early` | 4 *est.* | As for `circular_run_early` |
+| `surface_runner_late` | 4 *est.* | As for `circular_run_late` |
+| `surface_runner_winter` | 6 *est.* | Instead of these two from December to March north of 55 N, but not for the T VII |
 | `surface_runner_homing` | 0.3 | T V, T XI |
 | `surface_runner_t4` | 0.3 | T IV |
 | `too_deep_late` | 6 *est.* | As for `circular_run_late`. None before |
@@ -116,8 +116,8 @@ without the trace. *est.* marks an estimate: there is no direct historical sourc
 | `premature_late_g7e_rough` | 6 | Instead of that one, with wind above 10 m/s until 31 July 1943 |
 | `premature_homing` | 2 | T V, T XI, whatever the pistol setting |
 | `program_failure_late` | 4 *est.* | FAT and LUT from 1 June 1940. None before |
-| `dead_torpedo_early` | 3 | As for `circular_run_early` |
-| `dead_torpedo_late` | 3 | As for `circular_run_late` |
+| `dead_torpedo_early` | 3 *est.* | As for `circular_run_early` |
+| `dead_torpedo_late` | 3 *est.* | As for `circular_run_late` |
 | `dead_torpedo_homing` | 0.9 | T V, T XI |
 | `dead_torpedo_t4` | 0.9 | T IV |
 | `launch_failure_early` | 1 *est.* | As for `circular_run_early` |

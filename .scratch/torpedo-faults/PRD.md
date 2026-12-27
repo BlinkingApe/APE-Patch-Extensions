@@ -371,7 +371,7 @@ Off by default, and then nothing is written. No overlay. Each game start makes a
 5. A faulty torpedo can sink you: move or dive after firing, or switch off Course and Pattern.
 6. A Dud gives a thud and no message. "Torpedo missed" may follow.
 7. Saving with torpedoes in the water drops faults that haven't started. The game itself resets the pistol and pattern.
-8. Which rates are estimates, and the sources: Rössler, the BdU war diary.
+8. Which rates are estimates, and the sources: Rössler, the BdU war diary. These count as estimates too, as neither gives a rate: circular runs, and surface runners and dead torpedoes other than homing ones.
 9. Single player only; the supported installs.
 10. Credit to the modder on the OAE team who compiled the fault table. How they are named is [decided later](#still-needed-from-the-user); it blocks only the release.
 
