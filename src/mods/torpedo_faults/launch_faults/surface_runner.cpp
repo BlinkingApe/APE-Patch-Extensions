@@ -16,14 +16,14 @@ constexpr int kLeap = 1;  // the second of them
 // G7a and G7e: more in a northern winter, when set shallow, and in rough weather.
 Chance in_weather(const ShotInputs& in, const Rates& rates) {
   constexpr float kWinterNorthOf = 55;
+  constexpr double kInWinter = 1.5;
   constexpr double kMostPct = 12;
   // The game's sums can leave a depth set to 3 m a hair below that.
   constexpr float kHair = 0.001f;
-  Chance c = {column_of(in) == Column::Early ? rates.surface_runner_early
-                                             : rates.surface_runner_late,
-              ""};
+  Chance c = *chance_by_column(in, rates.surface_runner_early, rates.surface_runner_middle,
+                               rates.surface_runner_late, {}, {});
   if ((in.date.month == 12 || in.date.month <= 3) && in.latitude_deg > kWinterNorthOf) {
-    c.pct = rates.surface_runner_winter;
+    c.pct *= kInWinter;
     c.why = text("winter north of 55 N %g%%", c.pct);
   }
   const bool shallow = in.set_depth_m < 3 - kHair;
@@ -42,7 +42,7 @@ Chance in_weather(const ShotInputs& in, const Rates& rates) {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
   if (is_g7a(in.type) || is_g7e(in.type)) return in_weather(in, rates);
-  return chance_by_column(in, {}, rates.surface_runner_late, rates.surface_runner_homing,
+  return chance_by_column(in, {}, {}, rates.surface_runner_late, rates.surface_runner_homing,
                           rates.surface_runner_t4);
 }
 

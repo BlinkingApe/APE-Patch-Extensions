@@ -26,6 +26,7 @@ void order_magnetic_pistol(const Settings& settings, const ShotInputs& in, const
     if (forced && forced->no_keel_explosion) plan.not_possible.push_back(kNoKeelName);
     return;
   }
+  // The middle period needs no rate of its own: the pistol is withdrawn all through it.
   plan.keel_pct = with_settings(column_of(in) == Column::Early ? rates.no_keel_explosion_early
                                                                : rates.no_keel_explosion_late,
                                 settings, &Settings::pistol);

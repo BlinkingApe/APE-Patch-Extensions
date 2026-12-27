@@ -8,8 +8,7 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  return chance_by_column(
-      in, 0.0, from(in.date, 1942, 2, 1) ? rates.too_deep_late_1942 : rates.too_deep_late, {}, {});
+  return chance_by_column(in, 0.0, rates.too_deep_middle, rates.too_deep_late, {}, {});
 }
 
 void step(Moment& m) {

@@ -114,6 +114,7 @@ bool parse_rate(const std::string& key, const std::string& value, ParsedText& ou
 void note_rising_duds(ParsedText& out) {
   constexpr const char* kBands[][4] = {
       {"dud_early_below_10", "dud_early_10_21", "dud_early_21_50", "dud_early_above_50"},
+      {"dud_middle_below_6", "dud_middle_6_10", "dud_middle_above_10", nullptr},
       {"dud_late_below_6", "dud_late_6_10", "dud_late_above_10", nullptr}};
   const auto pct = [&](const char* key) {
     for (const RateKey& k : kRateKeys)

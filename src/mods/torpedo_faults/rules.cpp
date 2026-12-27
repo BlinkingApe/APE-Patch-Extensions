@@ -21,9 +21,10 @@ bool runs_straight(TorpedoType t) {
          t == TorpedoType::T7;
 }
 
-// "Early" in the rate tables: up to 31 May 1940.
-bool early(const Date& d) {
-  return !from(d, 1940, 6, 1);
+// The periods of the rate tables.
+Column period_of(const Date& d) {
+  if (!from(d, 1940, 6, 1)) return Column::Early;
+  return from(d, 1942, 2, 1) ? Column::Late : Column::Middle;
 }
 
 // The Launch Faults, in the order their shares of the roll are laid out.
@@ -46,11 +47,16 @@ constexpr char kDudName[] = "dud";
 std::vector<DudChance> dud_chances(const ShotInputs& in, const Rates& r) {
   if (!is_g7a(in.type) && !is_g7e(in.type)) return {};
   std::vector<DudChance> out;
-  if (early(in.date))
+  const Column period = period_of(in.date);
+  if (period == Column::Early)
     out = {{10, r.dud_early_below_10},
            {21, r.dud_early_10_21},
            {50, r.dud_early_21_50},
            {kEveryAngle, r.dud_early_above_50}};
+  else if (period == Column::Middle)
+    out = {{6, r.dud_middle_below_6},
+           {10, r.dud_middle_6_10},
+           {kEveryAngle, r.dud_middle_above_10}};
   else
     out = {{6, r.dud_late_below_6}, {10, r.dud_late_6_10}, {kEveryAngle, r.dud_late_above_10}};
   // One roll decides for every angle, so a chance can't rise with it. The text file
@@ -66,7 +72,11 @@ void order_dud(const Settings& settings, std::uint32_t seed, int shot, const Sho
     if (forced && forced->dud) plan.not_possible.push_back(kDudName);
     return;
   }
-  for (DudChance& c : plan.dud_chances) c.pct = with_settings(c.pct, settings, &Settings::pistol);
+  for (DudChance& c : plan.dud_chances) {
+    // At that angle the pistol can't work, so a lower rate doesn't help it.
+    const bool certain = c.pct >= 100;
+    c.pct = certain && settings.pistol ? 100 : with_settings(c.pct, settings, &Settings::pistol);
+  }
   if (forced) {
     plan.fails_below_deg = forced->dud ? kEveryAngle : 0;
     return;
@@ -184,15 +194,16 @@ Column column_of(const ShotInputs& in) {
     case TorpedoType::T11: return Column::Homing;
     case TorpedoType::T4: return Column::T4;
     case TorpedoType::T7: return Column::Late;
-    default: return early(in.date) ? Column::Early : Column::Late;
+    default: return period_of(in.date);
   }
 }
 
 std::optional<Chance> chance_by_column(const ShotInputs& in, std::optional<double> early,
-                                       std::optional<double> late, std::optional<double> homing,
-                                       std::optional<double> t4) {
+                                       std::optional<double> middle, std::optional<double> late,
+                                       std::optional<double> homing, std::optional<double> t4) {
   const Column column = column_of(in);
   const std::optional<double> pct = column == Column::Early    ? early
+                                    : column == Column::Middle ? middle
                                     : column == Column::Late   ? late
                                     : column == Column::Homing ? homing
                                                                : t4;

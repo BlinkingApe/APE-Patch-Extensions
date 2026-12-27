@@ -9,7 +9,8 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  return chance_by_column(in, rates.circular_run_early, rates.circular_run_late, {}, {});
+  return chance_by_column(in, rates.circular_run_early, rates.circular_run_middle,
+                          rates.circular_run_late, {}, {});
 }
 
 enum { kAtOnce, kLater };

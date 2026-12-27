@@ -10,7 +10,7 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  return chance_by_column(in, {}, {}, rates.homing_failure_homing, rates.homing_failure_t4);
+  return chance_by_column(in, {}, {}, {}, rates.homing_failure_homing, rates.homing_failure_t4);
 }
 
 enum { kDepth, kCircle, kVeer, kOwnBoat };

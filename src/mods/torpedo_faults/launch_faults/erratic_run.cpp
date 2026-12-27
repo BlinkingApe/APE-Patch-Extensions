@@ -12,7 +12,7 @@ namespace {
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
   return chance_by_column(
       in, is_g7a(in.type) ? rates.erratic_run_early_g7a : rates.erratic_run_early_g7e,
-      rates.erratic_run_late, {}, {});
+      rates.erratic_run_middle, rates.erratic_run_late, {}, {});
 }
 
 enum { kHunt, kSnake, kBoth };
