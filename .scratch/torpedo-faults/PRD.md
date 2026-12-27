@@ -125,7 +125,7 @@ Supported: **OAE 2.0 TEST_3** and **GWX-KC 2.5**, single player.
 
 The two places in the game that call its fire function are redirected to a wrapper. For each shot the wrapper:
 
-1. Passes straight through if the game mode isn't single player, or the shot isn't the player's.
+1. Passes straight through if the game mode isn't single player, or the shot isn't the player's. **[agent]** For the game mode the trace gets one note, without a shot number, so that a tester can see the feature staying out (ticket 33).
 2. If the torpedo is still blocked by an earlier failure to launch, refuses silently. This doesn't count as a shot.
 3. Discards any table entry for this torpedo and starts a new one. Addresses are reused, so an old entry must never survive.
 4. Gives it a shot number and a salvo number. All shots of one salvo share a number.
@@ -142,6 +142,7 @@ Refusing one shot of a salvo doesn't stop the others. The next torpedo takes the
 One hook on the game's own per-step steering call covers everything after the order. The game splits time into steps of at most 0.05 s, also under time compression.
 
 - **First step, torpedo in the table**: switch stock's failures off, then read the torpedo again and apply the plan to what is really there. Depth, speed, pistol and pattern can change between order and launch.
+- **Speed switched after the order**: a G7a's 44 knots have a depth error range and a withdrawal of their own. **[agent]** Both follow the speed at the first step, by the same rolls. A magnetic premature is dropped if the pistol is withdrawn at the new speed, unless a tester forced it; switching from a withdrawn speed adds none. Reason: the plan has to fit the torpedo that is really there (ticket 33).
 - **First step, not in the table**: see [Saves](#saves).
 - **Later steps**: carry out the plan.
 - **Pistol switched to impact after the order**: a magnetic premature is dropped, with no new roll. Switching to magnetic adds none. **[agent]** This is for the G7a and G7e; a homing torpedo's premature doesn't depend on the setting.
@@ -402,7 +403,7 @@ Checked in OAE 2.0 TEST_3 and byte-identical in GWX-KC 2.5. `sh3.exe` addresses 
 | New salvo | On entry from the salvo call, the count of shots already fired is at `[esp+0x3c]`; 0 means a new salvo |
 | h.sie's fix | Byte `0x63cf12`, on a read-only page. First check that `0x63404a` holds `80 3d 12 cf 63 00 ff`. Remember the old value |
 | Locked target | `sh3.exe` `0x5547ec`: an object, or null without a lock. Read it at the order. First check that `0x511c32` holds `8b 0d ec 47 55 00` |
-| Game mode | `Multiplayer.act` `+0x59854`, 32-bit: 0 single player, 1 multiplayer, 2 replay, 3 loading. Read it at the order |
+| Game mode | `Multiplayer.act` `+0x59854`, 32-bit: 0 single player, 1 multiplayer, 2 replay, 3 loading. Read it at the order. It is `+0x44` in the object at `+0x59810`, whose interface is at `+0x40` |
 
 sh-modloader hooks `sh3sim.act` `+0x21ca3` and `sh3.exe` `0x511ec5` and `0x512241`. None overlaps. `sh3sim.act` may load after `ape.act`, so wait for it on APE's own thread.
 

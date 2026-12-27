@@ -10,11 +10,7 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Homing: return Chance{rates.homing_failure_homing, ""};
-    case Column::T4: return Chance{rates.homing_failure_t4, ""};
-    default: return std::nullopt;
-  }
+  return chance_by_column(in, {}, {}, rates.homing_failure_homing, rates.homing_failure_t4);
 }
 
 enum { kDepth, kCircle, kVeer, kOwnBoat };
@@ -39,14 +35,11 @@ void aim_at_own_boat(Moment& m) {
 
 // Every form here has to set a course at once, which stops the game's homing.
 void begin_wrong_course(Moment& m) {
-  const int side = rolled_side(m.plan, "homing_failure side");
   if (m.plan.form == kCircle) {
-    const float radius =
-        rolled_between(m.plan, "homing_failure radius", kCircleMinM, kCircleMaxM);
-    circle(m, side, radius);
-    m.did(kHomingFailure.name, text("to %s, radius %.0f m, from %.0f m of run", side_name(side),
-                                    radius, m.now.run_m));
+    const std::string how = rolled_circle(m, kHomingFailure.name);
+    m.did(kHomingFailure.name, how + text(", from %.0f m of run", m.now.run_m));
   } else if (m.plan.form == kVeer) {
+    const int side = rolled_side(m.plan, "homing_failure side");
     const float angle = rolled_between(m.plan, "homing_failure angle", 10, 60);
     turn_by(m, side * angle);
     m.did(kHomingFailure.name,

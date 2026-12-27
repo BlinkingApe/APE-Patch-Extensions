@@ -27,6 +27,7 @@
 #include "mods/torpedo_faults/text_file.hpp"
 #include "mods/torpedo_faults/trace.hpp"
 #include "mods/torpedo_faults/tube_blocks.hpp"
+#include "mods/torpedo_faults/wake.hpp"
 
 namespace tf = ape::torpedo_faults;
 using tf::LaunchFault;
@@ -673,7 +674,7 @@ std::vector<float> depth_errors(const tf::Settings& s, const tf::ShotInputs& in,
   for (int shot = 1; shot <= 8000; ++shot) {
     const tf::Plan plan = tf::order_shot(s, 5, shot, in, &none);
     tf::RunState run;
-    tf::TorpedoState start = at(0, 30, 1);
+    tf::TorpedoState start = at(0, in.speed_kn, 1);
     start.set_depth_m = set_depth_m;
     const float to = written(tf::step(shot, plan, run, start, 0.05f), tf::Field::SetDepthM);
     out.push_back(to < 0 ? 0 : to - set_depth_m);
@@ -1735,6 +1736,123 @@ TEST_CASE("which pistols count as magnetic") {
   CHECK_FALSE(counts(fired_with("none", kWithdrawn)));
   CHECK_FALSE(counts(fired_with("none", kInUse, true, TorpedoType::T4)));
   CHECK(counts(fired_with("none", kInUse, true, TorpedoType::T7)));
+}
+
+// -- the speed switched between the order and the launch
+
+namespace {
+
+// Ordered at one speed and launched at another; it has run 400 m since.
+Torpedo switched(const tf::Plan& plan, float to_kn) {
+  Torpedo t(plan);
+  t.dt_s = 0.1f;
+  t.t.speed_kn = to_kn;
+  t.go(400);
+  return t;
+}
+tf::Plan rolled_at(float speed_kn, int shot, tf::Date date, TorpedoType type = TorpedoType::T1) {
+  return order(tf::kDefaultSettings, 1, shot, magnetic(type, date, speed_kn));
+}
+// The first shot that gets this launch fault at that speed.
+tf::Plan first_with(LaunchFault fault, float speed_kn, tf::Date date) {
+  for (int shot = 1; shot <= 1000; ++shot) {
+    const tf::Plan plan = rolled_at(speed_kn, shot, date);
+    if (plan.launch == fault) return plan;
+  }
+  FAIL("no such shot");
+  return {};
+}
+
+}  // namespace
+
+TEST_CASE("switched to 44 knots after the order: withdrawn, and 0 to 1.9 m too deep") {
+  const tf::Plan plan = first_with(LaunchFault::None, 30, kInUse);
+  REQUIRE_FALSE(plan.magnetic_withdrawn);
+  const Torpedo t = switched(plan, 44);
+  CHECK_FALSE(t.t.magnetic);
+  CHECK_FALSE(tf::counts_as_magnetic(t.plan, t.run));
+  // The same roll as at the order, over the smaller range.
+  CHECK(t.t.set_depth_m == doctest::Approx(4 + plan.depth_error_m * 1.9 / 2.7));
+  CHECK(row_of(t.rows, "did", "speed").detail ==
+        tf::text("30 kn at the order, 44 kn at the launch: the magnetic pistol is withdrawn, "
+                 "depth_error %+.1f m (range 0 to +1.9)", plan.depth_error_m * 1.9 / 2.7));
+  CHECK_FALSE(line_of(t.rows, "magnetic_pistol").empty());
+  CHECK(ok(t.end(8)));
+}
+
+TEST_CASE("switched from 44 knots after the order: not withdrawn, and 0 to 2.7 m too deep") {
+  const tf::Plan plan = first_with(LaunchFault::None, 44, kInUse);
+  REQUIRE(plan.magnetic_withdrawn);
+  const Torpedo t = switched(plan, 40);
+  CHECK(t.t.magnetic == !plan.no_keel_explosion);
+  CHECK(tf::counts_as_magnetic(t.plan, t.run));
+  CHECK(t.t.set_depth_m == doctest::Approx(4 + plan.depth_error_m * 2.7 / 1.9));
+  CHECK(row_of(t.rows, "did", "speed").detail ==
+        tf::text("44 kn at the order, 40 kn at the launch: the magnetic pistol isn't withdrawn, "
+                 "depth_error %+.1f m (range 0 to +2.7)", plan.depth_error_m * 2.7 / 1.9));
+  CHECK(ok(t.end(8)));
+}
+
+TEST_CASE("self-check: a torpedo that ignores the new speed's depth error or withdrawal is not ok") {
+  // The largest error, so that the two ranges are far enough apart.
+  tf::Plan plan;
+  for (int shot = 1; shot <= 300; ++shot) {
+    const tf::Plan p = rolled_at(30, shot, kInUse);
+    if (p.launch == LaunchFault::None && p.depth_error_m > plan.depth_error_m) plan = p;
+  }
+  Torpedo keeps_magnetic = switched(plan, 44);
+  keeps_magnetic.t.magnetic = true;
+  CHECK(mismatch(keeps_magnetic.go(500).end(8), "its magnetic pistol is on"));
+  Torpedo shallow(plan);
+  shallow.t.speed_kn = 44;
+  shallow.stuck_at_m = 1;
+  const std::string planned =
+      tf::text("%.1f m was planned", 4 + plan.depth_error_m * 1.9 / 2.7);
+  CHECK(mismatch(shallow.go(1500).end(8), planned.c_str()));
+}
+
+TEST_CASE("premature: switched to 44 knots, where the pistol is withdrawn, a torpedo drops it") {
+  const tf::Plan plan = first_with(LaunchFault::Premature, 30, kInUse);
+  Torpedo t(plan);
+  t.t.speed_kn = 44;
+  t.go_to_range();
+  CHECK_FALSE(t.exploded);
+  CHECK(line_of(t.rows, "premature") ==
+        tf::text("%d\t0.00\tdid\tpremature\t\t\t\tdropped: the magnetic pistol is withdrawn at this "
+                 "speed\n", plan.shot));
+  CHECK(result_of(t.plan, t.run).name == "none");
+  CHECK(ok(t.end(3000)));
+
+  // One that a tester forces explodes on withdrawn pistols, too.
+  Torpedo forced(forced_plan("premature", 1, TorpedoType::T1));
+  forced.t.speed_kn = 44;
+  CHECK(forced.go_to_range().exploded);
+}
+
+TEST_CASE("premature: switched from 44 knots, where none could happen, a torpedo gets none") {
+  int at_30 = 0;
+  for (int shot = 1; shot <= 200; ++shot) {
+    at_30 += rolled_at(30, shot, kInUse).launch == LaunchFault::Premature;
+    const tf::Plan plan = rolled_at(44, shot, kInUse);
+    REQUIRE(plan.launch != LaunchFault::Premature);
+    if (plan.launch == LaunchFault::None) REQUIRE_FALSE(switched(plan, 30).exploded);
+  }
+  CHECK(at_30 > 10);
+}
+
+TEST_CASE("a switched speed changes nothing where no rule depends on it") {
+  const auto said = [](const tf::Plan& plan, float to_kn) {
+    return !line_of(switched(plan, to_kn).rows, "speed").empty();
+  };
+  CHECK_FALSE(said(rolled_at(30, 1, kInUse), 40));                    // both are slow
+  CHECK_FALSE(said(rolled_at(30, 1, kWithdrawn), 44));                // late: the same rules
+  CHECK_FALSE(said(rolled_at(30, 1, kInUse, TorpedoType::T2), 44));  // no G7a
+  tf::Settings off = tf::kDefaultSettings;
+  off.pistol = off.depth = 0;
+  const tf::ShotInputs in = magnetic(TorpedoType::T1, kInUse);
+  CHECK_FALSE(said(order(off, 1, 1, in), 44));
+  off.depth = 1;
+  CHECK(said(order(off, 1, 1, in), 44));  // the depth error alone
 }
 
 TEST_CASE("premature: the trace says where it will explode, and that it does") {
@@ -4198,6 +4316,16 @@ TEST_CASE("a failure to launch: the shot ends there, and an order during the blo
   CHECK(tf::table_line(tf::blocked_row(3, 95)) ==
         "0\t0.00\tnote\tblocked\t\t\t\ttube 3: order refused, this torpedo can't be fired for "
         "another 95 s of game time\n");
+}
+
+TEST_CASE("an order outside single player gets one note, which says why") {
+  CHECK(tf::table_line(tf::other_mode_row(1)) ==
+        "0\t0.00\tnote\tgame_mode\t\t\t\torder left alone: multiplayer\n");
+  CHECK(tf::other_mode_row(2).detail == "order left alone: replay");
+  CHECK(tf::other_mode_row(3).detail == "order left alone: loading a save");
+  CHECK(tf::other_mode_row(-1).detail == "order left alone: unknown game mode, -1");
+  CHECK(tf::report_note(tf::other_mode_row(1)) ==
+        "--- game_mode: order left alone: multiplayer\n\n");
 }
 
 TEST_CASE("both files begin with the version, every setting, the text file's and the seed") {

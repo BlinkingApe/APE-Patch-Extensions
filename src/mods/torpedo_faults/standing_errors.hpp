@@ -12,7 +12,15 @@
 namespace ape {
 namespace torpedo_faults {
 
-// How far off its set depth a torpedo runs. Comes after the Launch Fault: a surface
+// How far off its set depth a torpedo runs at the speed in `in`: the size, and the trace's
+// text for it. The same shot always gets the same roll.
+struct DepthError {
+  float size_m = 0;  // positive is too deep
+  std::string detail;
+};
+DepthError depth_error(const Settings& settings, const ShotInputs& in, const Plan& plan);
+
+// Puts it into the plan. Comes after the Launch Fault: a surface
 // runner has no use for it.
 void order_depth_error(const Settings& settings, const ShotInputs& in, Plan& plan);
 // At the first step, before the Launch Fault's own.

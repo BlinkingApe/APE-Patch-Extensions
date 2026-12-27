@@ -41,7 +41,7 @@ dead_torpedo_late=12.5
 |---|---|
 | `FaultTrace` | `1` writes the trace. Default `0` |
 | `Seed` | A whole number repeats the same rolls, shot by shot. `0`, the default, picks one at random. The seed used is always in the trace |
-| `ForceFaults` | Which faults each shot gets. Works only with `FaultTrace=1` |
+| `ForceFaults` | Which faults each shot gets. Works only with `FaultTrace=1`, and not if the trace files can't be written; `ape_act.log` says so then |
 
 `ForceFaults` has one entry per shot, in firing order, with commas between them. The last
 one repeats for all later shots.
@@ -201,6 +201,9 @@ powershell -NoExit "Get-Content (Get-ChildItem ape-torpedo-trace\*-table.tsv | S
   deeper a FAT or LUT runs in the turns of its pattern, and for a LUT also by how much the
   whole pattern is turned (plus is to port) and how much wider its turns to port are. Only
   the first turn gets a line of its own.
+- **speed**: a line after the launch, only if a G7a was switched to or from 44 knots after the
+  order and that changed something. It gives the depth error and says whether the magnetic
+  pistol is withdrawn, which then count instead of what stands above. The rolls stay the same.
 - **Launch**: one roll, and the share of it that each fault has. A fault that can't happen to
   this type is left out. `off` means its group is switched off in APE.
 - **Rolls**: made in advance. They only show if the case arises, for instance a hit.
@@ -217,6 +220,15 @@ gets a note, between the blocks and with 0 as its shot in the table:
 
 ```
 --- blocked: tube 1: order refused, this torpedo can't be fired for another 95 s of game time
+```
+
+### Outside single player
+
+An order in multiplayer or in a replay is left to the game. It gets only a note, with 0 as
+its shot in the table:
+
+```
+--- game_mode: order left alone: multiplayer
 ```
 
 ### Torpedoes from a save

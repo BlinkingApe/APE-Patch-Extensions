@@ -10,13 +10,9 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Early:
-      return Chance{is_g7a(in.type) ? rates.erratic_run_early_g7a : rates.erratic_run_early_g7e,
-                    ""};
-    case Column::Late: return Chance{rates.erratic_run_late, ""};
-    default: return std::nullopt;
-  }
+  return chance_by_column(
+      in, is_g7a(in.type) ? rates.erratic_run_early_g7a : rates.erratic_run_early_g7e,
+      rates.erratic_run_late, {}, {});
 }
 
 enum { kHunt, kSnake, kBoth };

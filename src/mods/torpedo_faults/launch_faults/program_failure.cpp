@@ -50,10 +50,7 @@ void step(Moment& m) {
   m.run.fault_begun = true;
   std::string how;
   if (m.plan.form == kCircle) {
-    const int side = rolled_side(m.plan, "program_failure side");
-    const float radius = rolled_between(m.plan, "program_failure radius", kCircleMinM, kCircleMaxM);
-    circle(m, side, radius);
-    how = text("circles to %s, radius %.0f m,", side_name(side), radius);
+    how = "circles " + rolled_circle(m, kProgramFailure.name) + ",";
   } else if (m.plan.form == kMirror) {
     how = mirror(m, *pattern) + ",";
   } else {

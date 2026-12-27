@@ -8,13 +8,8 @@ namespace torpedo_faults {
 namespace {
 
 std::optional<Chance> chance(const ShotInputs& in, const Rates& rates) {
-  switch (column_of(in)) {
-    case Column::Early: return Chance{rates.dead_torpedo_early, ""};
-    case Column::Late: return Chance{rates.dead_torpedo_late, ""};
-    case Column::Homing: return Chance{rates.dead_torpedo_homing, ""};
-    case Column::T4: return Chance{rates.dead_torpedo_t4, ""};
-  }
-  return std::nullopt;
+  return chance_by_column(in, rates.dead_torpedo_early, rates.dead_torpedo_late,
+                          rates.dead_torpedo_homing, rates.dead_torpedo_t4);
 }
 
 void step(Moment& m) {

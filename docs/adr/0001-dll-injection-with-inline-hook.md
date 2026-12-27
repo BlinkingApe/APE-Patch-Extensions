@@ -9,6 +9,12 @@
 > go in its destructor. The limits: nothing is hooked unless the player turns the feature on, every
 > hook site's bytes are checked first, and one mismatch leaves the whole feature off. Every other
 > feature still runs alongside the game without hooks.
+>
+> It is also the one exception to "APE never writes h.sie's flag table". h.sie's torpedo failure fix
+> would add its own failures to these, and it reads its switch at every shot. So at each order the
+> feature sets that one byte in memory: 0 in single player, the value it found in any other mode.
+> It does so only after its hooks are in, so a failed start leaves the fix working, and never on disk.
+> The sites and signatures are in `docs/re-notes/12-torpedo-faults-hooks.md`.
 
 APE needs to change existing game behavior (starting with crush-depth damage) at runtime. Considered a static binary patch to a target function's own bytes, an inline hook that replaces a target function via a trampoline (MinHook), and running APE's own logic in-process alongside the game while only reading/writing game memory (trainer-style, but in-process).
 

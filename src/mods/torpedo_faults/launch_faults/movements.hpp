@@ -23,24 +23,22 @@ const char* side_name(int side);  // "port"
 
 // Circles from here to the end of its range.
 void circle(Moment& m, int side, float radius_m);
+// The same, with this fault's own rolls for the side and the radius. Returns them for the
+// trace: "to port, radius 120 m".
+std::string rolled_circle(Moment& m, const char* fault);
 // Aims at that point, going the short way round. Aim again to follow it, or to come back
 // after passing it.
 void aim_at(Moment& m, Point target);
 // Turns by this much from the course it is steering, port being positive, and runs on.
 void turn_by(Moment& m, float degrees);
 
-// Swings this far either side of the depth it is set to, its depth error
-// included, or of a deeper one if it
-// would come within half a metre of the surface. Begin once; then go on every step.
+// Swings this far either side of the depth it is set to, its depth error included, or of
+// a deeper one if it would come within half a metre of the surface. Begin once; then go on every step.
 void begin_hunting(Moment& m, float swing_m);
 void go_on_hunting(Moment& m);
 // Swings this far either side of the course it is steering, first to `side`.
 void begin_snaking(Moment& m, int side, float swing_deg, float leg_s);
 void go_on_snaking(Moment& m);
-
-// The radii of every fault that circles.
-constexpr float kCircleMinM = 95;
-constexpr float kCircleMaxM = 170;
 
 }  // namespace torpedo_faults
 }  // namespace ape

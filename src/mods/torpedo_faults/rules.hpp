@@ -30,6 +30,8 @@
 namespace ape {
 namespace torpedo_faults {
 
+constexpr float kDegreesPerRadian = 57.2957795f;
+
 // The game's own torpedo type numbers.
 enum class TorpedoType : int {
   T1 = 0, Fat1 = 1, T2 = 2, T3 = 3, Fat2 = 4, T4 = 5, T5 = 6, Lut1 = 7, Lut2 = 8,
@@ -93,7 +95,7 @@ struct ShotInputs {
   TorpedoType type = TorpedoType::T1;
   int tube = 1;                  // as the player counts them, from 1
   float set_depth_m = 0;
-  float speed_kn = 0;            // its speed setting
+  float speed_kn = 0;            // its speed setting, which can change until the launch
   bool magnetic = false;         // the pistol's setting; the alternative is impact
   Date date;
   int time_of_day_s = 0;
@@ -142,6 +144,15 @@ struct PatternDrift {
   float port_wider = 0;   // the part by which turns to port are wider: 0.1 = a tenth
 };
 
+// The rules that depend on a G7a's speed, as they are on the other side of the limit
+// between 44 knots and its slower settings.
+struct OtherSpeed {
+  bool fast = false;  // that side
+  bool magnetic_withdrawn = false;
+  float depth_error_m = 0;
+  std::string depth_detail;  // as in StandingError
+};
+
 // What will go wrong with one shot. Settled at the order and never changed.
 struct Plan {
   // What roll_pct() takes, for whatever else a fault has to roll.
@@ -168,12 +179,18 @@ struct Plan {
   PatternDrift drift;
 
   float set_depth_m = 0;      // as ordered
+  float speed_kn = 0;         // as ordered
   bool runs_straight = true;  // no pattern and no homing
   bool target_locked = false;
 
   // The magnetic pistol doesn't work on this date: set to it, the torpedo still
   // explodes only on contact.
   bool magnetic_withdrawn = false;
+
+  // The player can switch the speed until the launch. If that crosses the limit, this
+  // holds there instead of magnetic_withdrawn and depth_error_m, by the same rolls. None =
+  // it makes no difference.
+  std::optional<OtherSpeed> other_speed;
 
   // Duds. The angle isn't known before the hit, so the one roll is made at the
   // order and turned into the angle below which this torpedo fails; 0 = it never
@@ -252,8 +269,8 @@ struct TorpedoState {
   Point at;
   std::optional<Point> own_boat;  // the player's; empty = there is none any more
 
-  // Both filled in only when needs_ships() asks for them. The game's zero point moves now
-  // and then, and every position with it.
+  // Both filled in only when needs_ships() (wake.hpp) asks for them. The game's zero point
+  // moves now and then, and every position with it.
   double origin_x_m = 0, origin_z_m = 0;
   std::vector<Ship> ships;  // at least those within kShipsWithinM of the torpedo
 };
@@ -330,6 +347,9 @@ struct RunState {
   bool hit_armed = false;  // and its pistol was armed then
   bool dud = false;
   bool set_to_magnetic = false;  // the pistol's setting when it was launched
+  // As in the plan, but for the speed it was launched at.
+  bool magnetic_withdrawn = false;
+  float depth_error_m = 0;
   double t_s = 0;
   bool fault_begun = false;  // the launch fault, if it waits for a point in the run
   bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
@@ -353,10 +373,6 @@ struct RunState {
   float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;
 };
-
-// Whether the next step() needs the ships near the torpedo: finding them takes the game's
-// side some work.
-bool needs_ships(const Plan& plan, const RunState& run);
 
 struct StepResult {
   std::vector<Write> writes;
@@ -391,6 +407,10 @@ TraceRow launch_failure_row(int shot, float blocked_s);
 // An order for a torpedo that is still blocked, `left_s` seconds before the block ends.
 // It isn't a shot.
 TraceRow blocked_row(int tube, int left_s);
+
+// An order that was left alone because the game isn't in single player; the mode is as in
+// hsie_fix.hpp.
+TraceRow other_mode_row(std::int32_t game_mode);
 
 }  // namespace torpedo_faults
 }  // namespace ape

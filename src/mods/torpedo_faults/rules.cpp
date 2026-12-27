@@ -76,6 +76,41 @@ void order_dud(const Settings& settings, std::uint32_t seed, int shot, const Sho
     if (plan.dud_rolled < c.pct) plan.fails_below_deg = c.below_deg;
 }
 
+// Comes last: it needs the plan's rolls and its depth error.
+void order_other_speed(const Settings& settings, const ShotInputs& in, Plan& plan) {
+  if (!is_g7a(in.type)) return;
+  OtherSpeed other;
+  other.fast = !g7a_fast(in);
+  ShotInputs then = in;
+  then.speed_kn = other.fast ? 44.0f : 30.0f;
+  other.magnetic_withdrawn = settings.pistol && withdrawn(then);
+  const DepthError depth = depth_error(settings, then, plan);
+  other.depth_error_m = depth.size_m;
+  other.depth_detail = depth.detail;
+  if (other.magnetic_withdrawn != plan.magnetic_withdrawn ||
+      other.depth_error_m != plan.depth_error_m)
+    plan.other_speed = other;
+}
+
+// At the first step, before anything that depends on the speed.
+void settle_speed(Moment& m) {
+  const Plan& plan = m.plan;
+  m.run.magnetic_withdrawn = plan.magnetic_withdrawn;
+  m.run.depth_error_m = plan.depth_error_m;
+  const std::optional<OtherSpeed>& other = plan.other_speed;
+  if (!other || g7a_fast(plan.type, m.now.speed_kn) != other->fast) return;
+  m.run.magnetic_withdrawn = other->magnetic_withdrawn;
+  m.run.depth_error_m = other->depth_error_m;
+  std::string now;
+  if (other->magnetic_withdrawn != plan.magnetic_withdrawn)
+    now = other->magnetic_withdrawn ? "the magnetic pistol is withdrawn"
+                                    : "the magnetic pistol isn't withdrawn";
+  if (other->depth_error_m != plan.depth_error_m)
+    now += (now.empty() ? "depth_error " : ", depth_error ") + other->depth_detail;
+  m.did("speed", text("%.0f kn at the order, %.0f kn at the launch: ", plan.speed_kn,
+                      m.now.speed_kn) + now);
+}
+
 // splitmix64's finaliser: every input bit reaches every output bit.
 std::uint64_t mix(std::uint64_t x) {
   x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
@@ -131,10 +166,11 @@ bool has_pattern(TorpedoType t) {
   return is_lut(t) || t == TorpedoType::Fat1 || t == TorpedoType::Fat2;
 }
 
-bool g7a_fast(const ShotInputs& in) {
+bool g7a_fast(TorpedoType type, float speed_kn) {
   constexpr float kAboveMiddleSpeed = 42;  // which is 40 knots
-  return is_g7a(in.type) && in.speed_kn > kAboveMiddleSpeed;
+  return is_g7a(type) && speed_kn > kAboveMiddleSpeed;
 }
+bool g7a_fast(const ShotInputs& in) { return g7a_fast(in.type, in.speed_kn); }
 
 bool rough(const ShotInputs& in) { return in.wind_ms > 10; }
 
@@ -150,6 +186,18 @@ Column column_of(const ShotInputs& in) {
     case TorpedoType::T7: return Column::Late;
     default: return early(in.date) ? Column::Early : Column::Late;
   }
+}
+
+std::optional<Chance> chance_by_column(const ShotInputs& in, std::optional<double> early,
+                                       std::optional<double> late, std::optional<double> homing,
+                                       std::optional<double> t4) {
+  const Column column = column_of(in);
+  const std::optional<double> pct = column == Column::Early    ? early
+                                    : column == Column::Late   ? late
+                                    : column == Column::Homing ? homing
+                                                               : t4;
+  if (!pct) return std::nullopt;
+  return Chance{*pct, ""};
 }
 
 int form_at(const Forms& forms, double rolled_pct) {
@@ -288,6 +336,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   plan.shot = shot;
   plan.type = in.type;
   plan.set_depth_m = in.set_depth_m;
+  plan.speed_kn = in.speed_kn;
   plan.runs_straight = runs_straight(in.type);
   plan.target_locked = in.target_locked;
   if (!in.dud_torpedoes_on) return plan;
@@ -336,6 +385,7 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
     plan.blocked_s = rolled_between(plan, "launch_failure block", 120, 300);
   order_depth_error(settings, in, plan);
   order_pattern_drift(settings, in, plan);
+  order_other_speed(settings, in, plan);
   return plan;
 }
 
@@ -437,6 +487,7 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
     r.name = "launched";
     r.detail = where(now);
     out.rows.push_back(r);
+    settle_speed(moment);
     start_magnetic_pistol(moment);
     start_depth_error(moment);
     start_pattern_drift(moment);
@@ -546,6 +597,19 @@ TraceRow blocked_row(int tube, int left_s) {
   r.name = "blocked";
   r.detail = text("tube %d: order refused, this torpedo can't be fired for another %d s of game "
                   "time", tube, left_s);
+  return r;
+}
+
+TraceRow other_mode_row(std::int32_t game_mode) {
+  const char* const why = game_mode == 1   ? "multiplayer"
+                          : game_mode == 2 ? "replay"
+                          : game_mode == 3 ? "loading a save"
+                                           : nullptr;
+  TraceRow r;
+  r.kind = "note";
+  r.name = "game_mode";
+  r.detail = std::string("order left alone: ") +
+             (why ? why : text("unknown game mode, %d", static_cast<int>(game_mode)));
   return r;
 }
 

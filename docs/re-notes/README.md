@@ -27,6 +27,8 @@ from scratch.
   Starts from zero; still fully HITL.
 - `09-depth-stress-runtime-anchors.md` — the AOB signatures `ape.act` resolves for
   depth stress's boat, depth and clock roots, with their chains, on OAE `20360fe8`.
+- `12-torpedo-faults-hooks.md` — the calls and class-table slots torpedo faults hooks, and
+  the signatures that prove its field offsets, on OAE 2.0 TEST_3 and GWX-KC 2.5.
 
 ## Conventions
 
