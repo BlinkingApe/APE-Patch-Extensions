@@ -117,8 +117,8 @@ namespace ApePatcher
             + "both Course and Pattern to avoid that." + "\n";
 
         public const string RateTip =
-            "How common faults are. Every chance is multiplied by this, up to 100%. 1.0 is the "
-            + "historical rate." + "\n"
+            "How common faults are. Every chance is multiplied by this, up to 100%. 1.0 is our "
+            + "best estimate of the historical rate." + "\n"
             + "Some errors are in every torpedo, such as running a little deeper than set. Below "
             + "1.0 they get smaller too; above 1.0 they stay as they are." + "\n"
             + "The periods when the magnetic pistol is banned don't change." + "\n" + LaunchNote;
