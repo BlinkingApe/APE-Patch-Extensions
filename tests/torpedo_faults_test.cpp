@@ -393,6 +393,109 @@ TEST_CASE("G7a and G7e: the launch faults add up to the PRD's totals, too deep l
   CHECK(total(TorpedoType::T2, late, false) == doctest::Approx(13));
 }
 
+TEST_CASE("many shots of every type and period fail as often as the PRD says, each in one way at most") {
+  // In the PRD's order: circular run, turns back, veers off, homing failure, erratic run,
+  // surface runner, too deep, premature, program failure, dead torpedo, failure to launch,
+  // stops early. `total` is the PRD's, without what it leaves out: deep runners, program
+  // failures and late prematures.
+  constexpr LaunchFault kFaults[] = {
+      LaunchFault::CircularRun,    LaunchFault::TurnsBack,   LaunchFault::VeersOff,
+      LaunchFault::HomingFailure,  LaunchFault::ErraticRun,  LaunchFault::SurfaceRunner,
+      LaunchFault::TooDeep,        LaunchFault::Premature,   LaunchFault::ProgramFailure,
+      LaunchFault::DeadTorpedo,    LaunchFault::LaunchFailure, LaunchFault::StopsEarly};
+  constexpr bool kMag = true, kImp = false;
+  using T = TorpedoType;
+  const struct {
+    std::vector<TorpedoType> types;
+    tf::Date date;
+    bool magnetic;
+    float speed_kn, wind_ms, latitude_deg, set_depth_m;
+    double pct[12];
+    double total;
+  } cases[] = {
+      // Early.
+      {{T::T1, T::Fat1, T::Lut1}, {1940, 5, 31}, kImp, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 7, 4, 0, 0, 0, 3, 1, 0}, 18},
+      {{T::T1, T::Fat1, T::Lut1}, {1940, 5, 31}, kMag, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 7, 4, 0, 10, 0, 3, 1, 0}, 28},
+      {{T::T2, T::T3, T::Fat2, T::Lut2}, {1940, 5, 31}, kImp, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 3, 4, 0, 0, 0, 3, 1, 0}, 14},
+      {{T::T2, T::T3, T::Fat2, T::Lut2}, {1940, 5, 31}, kMag, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 3, 4, 0, 10, 0, 3, 1, 0}, 24},
+      // Early, with the magnetic pistol withdrawn: at 44 knots, and in autumn 1939.
+      {{T::T1}, {1940, 5, 31}, kMag, 44, 0, 50, 5, {1.5, .75, .75, 0, 7, 4, 0, 0, 0, 3, 1, 0}, 18},
+      {{T::T1}, {1939, 10, 2}, kMag, 30, 0, 50, 5, {1.5, .75, .75, 0, 7, 4, 0, 0, 0, 3, 1, 0}, 18},
+      {{T::T2}, {1939, 11, 7}, kMag, 30, 0, 50, 5, {1.5, .75, .75, 0, 3, 4, 0, 0, 0, 3, 1, 0}, 14},
+      // The surface runner's season, and set shallow in rough weather: 12% at most.
+      {{T::T2}, {1940, 3, 31}, kImp, 30, 0, 56, 5, {1.5, .75, .75, 0, 3, 6, 0, 0, 0, 3, 1, 0}, 16},
+      {{T::T2}, {1940, 3, 31}, kImp, 30, 11, 56, 3.5f,
+       {1.5, .75, .75, 0, 3, 12, 0, 0, 0, 3, 1, 0}, 22},
+      // Late: deep runners at 6%, and from February 1942 at 3%.
+      {{T::T1, T::T2, T::T3}, {1940, 6, 1}, kMag, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 2, 4, 6, 0, 0, 3, 1, 0}, 13},
+      {{T::T1, T::T2, T::T3}, {1942, 2, 1}, kMag, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 2, 4, 3, 0, 0, 3, 1, 0}, 13},
+      {{T::Fat1, T::Fat2, T::Lut1, T::Lut2}, {1942, 11, 30}, kMag, 30, 0, 50, 5,
+       {1.5, .75, .75, 0, 2, 4, 3, 0, 4, 3, 1, 0}, 13},
+      // Late prematures.
+      {{T::T3}, {1942, 12, 1}, kMag, 30, 0, 50, 5, {1.5, .75, .75, 0, 2, 4, 3, 1, 0, 3, 1, 0}, 13},
+      {{T::T3}, {1943, 7, 31}, kMag, 30, 11, 50, 5, {1.5, .75, .75, 0, 2, 4, 3, 6, 0, 3, 1, 0}, 13},
+      {{T::Lut2}, {1943, 8, 1}, kMag, 30, 11, 50, 5, {1.5, .75, .75, 0, 2, 4, 3, 1, 4, 3, 1, 0}, 13},
+      {{T::T1}, {1943, 8, 1}, kMag, 44, 11, 50, 5, {1.5, .75, .75, 0, 2, 4, 3, 3, 0, 3, 1, 0}, 13},
+      // The homing torpedoes, whatever the pistol, and the Walter torpedo.
+      {{T::T5, T::T11}, {1944, 6, 15}, kImp, 24, 0, 50, 5,
+       {0, 0, 0, 5, 0, .3, 0, 2, 0, .9, 5.2, 0}, 11.4},
+      {{T::T4}, {1943, 6, 15}, kMag, 20, 0, 50, 5, {0, 0, 0, 5, 0, .3, 0, 0, 0, .9, 5.2, 0}, 11.4},
+      {{T::T7}, {1944, 1, 15}, kMag, 45, 11, 56, 2,
+       {1.5, .75, .75, 0, 2, 4, 3, 0, 0, 3, 1, 31}, 44},
+  };
+  constexpr int kShots = 10000;
+  for (const auto& c : cases)
+    for (const TorpedoType type : c.types) {
+      tf::ShotInputs in = shot_of(type);
+      in.date = c.date;
+      in.magnetic = c.magnetic;
+      in.speed_kn = c.speed_kn;
+      in.wind_ms = c.wind_ms;
+      in.latitude_deg = c.latitude_deg;
+      in.set_depth_m = c.set_depth_m;
+      CAPTURE(tf::type_name(type));
+      CAPTURE(c.date.year);
+      CAPTURE(c.date.month);
+      CAPTURE(c.magnetic);
+      int seen[12] = {}, faulty = 0;
+      for (int shot = 1; shot <= kShots; ++shot) {
+        const tf::Plan plan = order(tf::kDefaultSettings, 29, shot, in);
+        faulty += plan.launch != LaunchFault::None;
+        for (int f = 0; f < 12; ++f) seen[f] += plan.launch == kFaults[f];
+        if (shot > 1000) continue;  // slow
+        int faults = 0;
+        for (const tf::TraceRow& r : tf::order_rows(shot, 1, in, plan))
+          faults += std::string(r.kind) == "launch" && r.happened == "yes";
+        REQUIRE(faults == (plan.launch != LaunchFault::None));
+      }
+      // Within four standard deviations.
+      const auto close = [kShots](int n, double pct) {
+        const double p = pct / 100, off = 1.0 * n / kShots - p;
+        return std::fabs(off) <= 4 * std::sqrt(p * (1 - p) / kShots);
+      };
+      int counted = 0;
+      double left_out = 0;
+      for (int f = 0; f < 12; ++f) {
+        CAPTURE(tf::name_of(kFaults[f]));
+        CAPTURE(100.0 * seen[f] / kShots);
+        CHECK(close(seen[f], c.pct[f]));
+        counted += seen[f];
+        const bool late = c.total == 13;
+        if (kFaults[f] == LaunchFault::TooDeep || kFaults[f] == LaunchFault::ProgramFailure ||
+            (kFaults[f] == LaunchFault::Premature && (late || c.total == 11.4)))
+          left_out += c.pct[f];
+      }
+      CHECK(counted == faulty);
+      CHECK(close(faulty, c.total + left_out));
+    }
+}
+
 TEST_CASE("many shots fail to launch or stop early as often as their chances say") {
   const auto pct = [](TorpedoType type, LaunchFault fault) {
     const int shots = 40000;
