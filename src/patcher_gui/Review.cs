@@ -68,12 +68,32 @@ namespace ApePatcher
             if (plan.Touches(CrushTime.PatchId)) r.Groups.Add(Crush(install, plan, desired));
             if (plan.Touches(MotorZoneFix.PatchId)) r.Groups.Add(MotorZone(desired));
             if (plan.Touches(DepthStress.PatchId)) r.Groups.Add(Depth(plan, desired));
+            if (plan.Touches(TorpedoFaults.PatchId)) r.Groups.Add(Torpedoes(plan, desired));
+            if (plan.Touches(Manifest.ContactPromptPatchId)) r.Groups.Add(ContactPrompt(desired));
             r.FeatureCount = r.Groups.Count;
 
             if (r.Groups.Count == 0)
                 r.NothingText = "Nothing. Every feature is left exactly as this install "
                     + "already has it.";
             return r;
+        }
+
+        /// <summary>The panel's own description of the option, shared with the
+        /// review so both say the same thing.</summary>
+        public const string ContactPromptText = "The game no longer asks what to do when a warship, "
+            + "merchant, submarine or aircraft is sighted. The boat keeps its current orders, even if "
+            + "you saved another default action. Crew still reports normally.";
+
+        static ReviewGroup ContactPrompt(PatchState d)
+        {
+            ReviewGroup g = new ReviewGroup();
+            g.Title = "No contact prompt";
+            g.Lines.Add(new ReviewLine(d.NoContactPromptApplied
+                ? ContactPromptText
+                : "The game asks again when a unit is sighted, or carries out the default action you "
+                    + "saved for that type of unit.", false));
+            g.Lines.Add(new ReviewLine("Takes effect the next time you start SH3.", false));
+            return g;
         }
 
         /// <summary>The starboard motor zone fix (ticket 33), in what the player
@@ -221,6 +241,56 @@ namespace ApePatcher
                 ? "water seeps in at " + Fmt.F1To2(leak) + "% of the electric engine room per game-minute"
                 : "leakage off (0)";
             return hull + "; " + seep + ".";
+        }
+
+        static ReviewGroup Torpedoes(WritePlan plan, PatchState d)
+        {
+            ReviewGroup g = new ReviewGroup();
+            g.Title = TorpedoFaults.PatchName;
+
+            if (!d.TorpedoFaultsApplied)
+            {
+                g.Lines.Add(new ReviewLine("Torpedo faults are taken out. The game's own torpedo "
+                    + "failures and h.sie's come back.", false));
+                g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+                return g;
+            }
+
+            if (plan.ApeAct != null && plan.ApeAct.Refusal != null)
+                g.Lines.Add(new ReviewLine("APE cannot set torpedo faults up from this build, so Apply will refuse.", true));
+
+            List<string> off = new List<string>();
+            foreach (TorpedoGroup group in TorpedoFaults.Groups)
+                if (!group.On(d)) off.Add(group.Name);
+
+            if (off.Count == TorpedoFaults.Groups.Length)
+            {
+                g.Lines.Add(new ReviewLine("No torpedo will fail.", false));
+                g.Lines.Add(new ReviewLine("The game's own torpedo failures and h.sie's are switched "
+                    + "off, for your own torpedoes in single player, and every group of APE's is "
+                    + "off too.", false));
+                g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+                return g;
+            }
+
+            g.Lines.Add(new ReviewLine("The game's own torpedo failures and h.sie's are replaced by "
+                + "APE's, for your own torpedoes in single player.", false));
+            foreach (TorpedoGroup group in TorpedoFaults.Groups)
+                if (group.On(d))
+                    g.Lines.Add(new ReviewLine(group.Name + ": " + group.Kinds + ".", false));
+            if (off.Count > 0)
+                g.Lines.Add(new ReviewLine("Switched off: " + string.Join(", ", off.ToArray()) + ".", false));
+            if (d.TorpedoRate != 1.0)
+                g.Lines.Add(new ReviewLine("Fault rate × " + Fmt.F1To2(d.TorpedoRate) + ": every chance is "
+                    + "multiplied by that, up to 100%."
+                    + (d.TorpedoRate < 1.0 && (d.TorpedoDepth || d.TorpedoPattern)
+                        ? " The errors every torpedo has get smaller too." : ""), false));
+            if (d.TorpedoCourse || d.TorpedoPattern)
+                g.Lines.Add(new ReviewLine("A faulty torpedo can hit and sink your own boat. Move or "
+                    + "dive after firing, or switch off both Course and Pattern.", true));
+            g.Lines.Add(new ReviewLine(TorpedoFaults.DudOptionNote, false));
+            g.Lines.Add(new ReviewLine(TorpedoFaults.LaunchNote, false));
+            return g;
         }
 
         /// <summary>The derived-stats block under the diesel fields. Threshold

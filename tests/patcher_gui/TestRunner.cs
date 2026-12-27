@@ -146,6 +146,7 @@ namespace ApePatcher.Tests
                     }
                     finally
                     {
+                        Fixtures.DeleteTempDirs();
                         Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
                         Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
                     }

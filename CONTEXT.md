@@ -1,6 +1,6 @@
 # APE (Ape's Patch Extensions)
 
-APE is a workflow and tool suite for developing and maintaining runtime engine hacks for a specific, heavily-modified Silent Hunter 3 executable. It works by running its own logic *alongside* the game — reading and writing game memory from an injected module — rather than intercepting, replacing, or routing through stock game functions, and without shipping a rewritten engine or a fully replaced executable.
+APE is a workflow and tool suite for developing and maintaining runtime engine hacks for a specific, heavily-modified Silent Hunter 3 executable. It works by running its own logic *alongside* the game — reading and writing game memory from an injected module — rather than intercepting, replacing, or routing through stock game functions, and without shipping a rewritten engine or a fully replaced executable. One feature is the exception: torpedo faults hooks the game's calls that fire a torpedo, and the per-step and destructor functions of the torpedo classes (see the status note in ADR-0001).
 
 ## Language
 
@@ -9,7 +9,7 @@ An already-modified `sh3.exe` binary bundling h.sie's hardcode patches — OneAl
 _Avoid_: "the game", "stock sh3.exe" (stock refers to the unmodified Ubisoft release — a different binary with different code layout)
 
 **.act module**:
-A plain PE32 DLL, loaded by OAE sh3.exe's own custom module loader (a hand-patched `LoadLibrary` call site) rather than the standard Windows PE import table, under the `.act` file extension. Distinct from unrelated `.act` palette/color-table data files that also exist elsewhere in the install (e.g. terrain palettes) — same extension, unrelated format.
+A plain PE32 DLL, under the `.act` file extension. `sh3.exe` itself loads every `*.act` in the game folder with `LoadLibraryA` (not via its PE import table), so no exe patch or hook is needed (ADR-0002). Distinct from unrelated `.act` palette/color-table data files that also exist elsewhere in the install (e.g. terrain palettes) — same extension, unrelated format.
 _Avoid_: "plugin", "act file" (ambiguous with the palette data files)
 
 **crush depth**:
@@ -43,6 +43,30 @@ _Avoid_: "electrical engine damage" (damage is stock's, from hits); "electric-en
 **flooding warning**:
 The chief engineer's message "Water in the motor room, sir! Pump it out or stop the motors!", spoken once when the electric engine room's water reaches 5 points below the player's flooding threshold (15 % by default) while the machine telegraph is not at stop. APE borrows stock's own flooding report for it and puts the original text back. Off when motor damage is 0. See ticket 35.
 _Avoid_: "alarm" (stock's "We have flooding, sir!" is the report it borrows)
+
+**Torpedo Fault**:
+Any way a fired torpedo departs from its orders. A miss from bad aim is not one. The feature that adds them is shown to players as "Torpedo faults". See `.scratch/torpedo-faults/PRD.md`.
+_Avoid_: "dud" for faults in general, although the game's "Dud torpedoes" option uses it that way
+
+**Dud**:
+A torpedo that hits its target and does not explode. Only that, so it is one kind of Torpedo Fault.
+
+**Standing Error**:
+A Torpedo Fault that every torpedo it applies to has, in some measure, such as running deeper than set.
+
+**Launch Fault**:
+A Torpedo Fault settled when the shot is ordered. A torpedo has at most one. It may show later in the run.
+
+**Situational Fault**:
+A Torpedo Fault that can only happen once the torpedo reaches a certain point, such as a hit or the end of its range. A Dud is one.
+
+**Fault Trace**:
+The testing record of one shot: every chance, roll and outcome. Off by default.
+_Avoid_: "log" (that is `ape_act.log`)
+
+**Contact Prompt**:
+The box stock shows when the crew first sights a unit that one of the boat's guns could engage: "MERCHANT SPOTTED!" and so on, with Engage target, Maintain current orders, Dive to periscope depth, and a tick box that saves the answer as the default for that type of unit. Separate from the crew's sighting report. APE's "No contact prompt" removes the box and ignores saved defaults.
+_Avoid_: "popup", "contact message"
 
 **AOB pattern scan** (array-of-bytes scan):
 Resolving an address at runtime by searching loaded process memory for a byte signature (with wildcards for bytes expected to vary), rather than trusting a fixed offset found once and hardcoded. `ape.act` uses it to anchor the pointer chains it follows to the live values it reads/writes (player boat, depth, hull HP, mission clock, and per-feature values like the diesel/electric-engine damage floats). Since stock sh3.exe never moves, the payoff is self-verification: a patch that shifts an anchor makes the scan miss, and APE fails inert rather than misreading.

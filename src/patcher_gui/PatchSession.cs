@@ -116,11 +116,15 @@ namespace ApePatcher
         public bool Restore;
     }
 
-    /// <summary>Depth stress's one file: ape.act deployed with the desired
-    /// values, or deleted (ADR-0006).</summary>
+    /// <summary>The runtime features' one file: ape.act deployed with the desired
+    /// flags and values, or deleted (ADR-0006).</summary>
     public class ApeActWrite
     {
         public bool Delete;
+        // Which features this write changes. It can be one, with the other
+        // staying as it is in the same file.
+        public bool DepthStress;
+        public bool TorpedoFaults;
         public byte[] NewBytes;       // null when deleting, or when Refusal is set
         /// <summary>Why the template can't be written (a wrong marker or offset);
         /// Apply refuses the whole commit rather than write anything.</summary>
@@ -141,7 +145,9 @@ namespace ApePatcher
             if (patchId == MotorZoneFix.PatchId) return Zones != null;
             if (patchId == ClockCave.PatchId) return Clock != null;
             // h.sie's clock cave goes in and out with depth stress (ticket 36).
-            if (patchId == DepthStress.PatchId) return ApeAct != null || Clock != null;
+            if (patchId == DepthStress.PatchId)
+                return Clock != null || (ApeAct != null && ApeAct.DepthStress);
+            if (patchId == TorpedoFaults.PatchId) return ApeAct != null && ApeAct.TorpedoFaults;
             foreach (PlannedWrite w in Writes)
                 if (w.Patch.Id == patchId) return true;
             return false;
@@ -155,7 +161,7 @@ namespace ApePatcher
                 foreach (PlannedWrite w in Writes)
                     if (!seen.Contains(w.Patch.Id)) seen.Add(w.Patch.Id);
                 return seen.Count + (ZonWrites.Count > 0 ? 1 : 0) + (Zones != null ? 1 : 0)
-                    + (ApeAct != null || Clock != null ? 1 : 0);
+                    + (Touches(DepthStress.PatchId) ? 1 : 0) + (Touches(TorpedoFaults.PatchId) ? 1 : 0);
             }
         }
 
@@ -192,6 +198,10 @@ namespace ApePatcher
         internal Action<string> DeleteFile = File.Delete;
         internal Action<string, byte[]> WriteApeActBytes = File.WriteAllBytes;
 
+        /// <summary>Whether SH3 is running, seamed for a tool that works on a copy
+        /// of an install's files, which no running game has loaded.</summary>
+        internal Func<bool> GameRunning = GameIsRunning;
+
         public InstallReport Install { get; private set; }
 
         /// <summary>What the install currently holds, as a desired-state model the
@@ -213,10 +223,10 @@ namespace ApePatcher
 
         public static PatchSession Open(string gameDir, Manifest m)
         {
-            return Open(gameDir, m, DepthStress.EmbeddedTemplate());
+            return Open(gameDir, m, ApeAct.EmbeddedTemplate());
         }
 
-        /// <summary>apeActTemplate is the ape.act depth stress deploys (ADR-0006):
+        /// <summary>apeActTemplate is the ape.act the runtime features deploy (ADR-0006):
         /// the one embedded in this exe, or null if it was built without one.</summary>
         public static PatchSession Open(string gameDir, Manifest m, byte[] apeActTemplate)
         {
@@ -238,7 +248,7 @@ namespace ApePatcher
         string ExeOrigPath { get { return ExePath + ApePatcher.ClockCave.OrigSuffix; } }
         string IniPath { get { return Path.Combine(dir, HsieIniName); } }
         string MenuTextPath { get { return Path.Combine(dir, "data", "Menu", "en_menu.txt"); } }
-        string ApeActPath { get { return Path.Combine(dir, DepthStress.FileName); } }
+        string ApeActPath { get { return Path.Combine(dir, ApeAct.FileName); } }
 
         /// <summary>Which in-memory store a non-sh3.exe site's key/line lives in.</summary>
         IniFile StoreFor(Site s) { return s.Store == SiteStore.HsieIni ? ini : menuText; }
@@ -339,11 +349,13 @@ namespace ApePatcher
                 || Install.ClockCave.State == ClockCaveState.Applied);
             Install.SetApplied(ApePatcher.ClockCave.PatchId, Install.ClockCave.State == ClockCaveState.Applied);
 
-            // Depth stress is applied exactly when ape.act is in the game root:
-            // APE deploys it only for a runtime feature, and depth stress is the
-            // only one (ADR-0006).
+            // The runtime features share ape.act: its flags say which are applied
+            // (ADR-0006).
+            ApeAct.ReadFlags(apeAct, manifest.FeatureFlagsStruct, Current);
             Install.SetAvailable(DepthStress.PatchId, apeActTemplate != null);
-            Install.SetApplied(DepthStress.PatchId, apeAct != null);
+            Install.SetApplied(DepthStress.PatchId, Current.DepthApplied);
+            Install.SetAvailable(TorpedoFaults.PatchId, apeActTemplate != null);
+            Install.SetApplied(TorpedoFaults.PatchId, Current.TorpedoFaultsApplied);
 
             ReadBack();
         }
@@ -432,14 +444,16 @@ namespace ApePatcher
 
         void ReadBack()
         {
-            // Depth stress reads back from the deployed ape.act when there is
+            // Each runtime feature reads back from the deployed ape.act when there is
             // one, else from the template's defaults (ADR-0006). A struct whose
             // marker doesn't check out is never read.
-            Current.DepthApplied = apeAct != null;
             if (!DepthStress.Read(apeAct, manifest.DepthStressStruct, Current))
                 DepthStress.Read(apeActTemplate, manifest.DepthStressStruct, Current);
+            if (!TorpedoFaults.Read(apeAct, manifest.TorpedoFaultsStruct, Current))
+                TorpedoFaults.Read(apeActTemplate, manifest.TorpedoFaultsStruct, Current);
 
             Current.MotorZoneFixApplied = Install.Applied(MotorZoneFix.PatchId);
+            Current.NoContactPromptApplied = Install.Applied(Manifest.ContactPromptPatchId);
             Current.CrushApplied = Install.Applied(CrushTime.PatchId);
             foreach (UBoatZon b in Install.UBoats)
             {
@@ -599,31 +613,53 @@ namespace ApePatcher
             }
         }
 
-        /// <summary>Depth stress's write: the template with the desired values when
-        /// wanted, unless the deployed file already holds exactly that; a delete
-        /// when not wanted and ape.act is there.</summary>
+        /// <summary>The runtime features' write: the template with the desired flags
+        /// and values when either is wanted, unless the deployed file already holds
+        /// exactly that; a delete when neither is and ape.act is there.</summary>
         void PlanApeAct(WritePlan plan, PatchState desired)
         {
-            if (!desired.DepthApplied)
+            ApeActWrite w = new ApeActWrite();
+            // Until shown otherwise, the write is about every feature that is on
+            // now or will be.
+            w.DepthStress = desired.DepthApplied || Current.DepthApplied;
+            w.TorpedoFaults = desired.TorpedoFaultsApplied || Current.TorpedoFaultsApplied;
+            if (!desired.DepthApplied && !desired.TorpedoFaultsApplied)
             {
                 if (apeAct == null) return;
-                plan.ApeAct = new ApeActWrite();
-                plan.ApeAct.Delete = true;
+                w.Delete = true;
+                // Also a file with neither feature on, which APE never writes.
+                if (!w.TorpedoFaults) w.DepthStress = true;
+                plan.ApeAct = w;
                 return;
             }
-            string problem = Install.Available(DepthStress.PatchId)
-                ? DepthStress.Check(apeActTemplate, manifest.DepthStressStruct)
-                : "this build of APE carries no " + DepthStress.FileName;
-            if (problem != null)
+            try
             {
-                plan.ApeAct = new ApeActWrite();
-                plan.ApeAct.Refusal = problem + ".";
+                if (apeActTemplate == null)
+                    throw new PatchException("this build of APE carries no " + ApeAct.FileName);
+                w.NewBytes = ApeAct.Build(apeActTemplate, manifest, desired);
+            }
+            catch (PatchException e)
+            {
+                w.Refusal = e.Message + ".";
+                plan.ApeAct = w;
                 return;
             }
-            byte[] want = DepthStress.Write(apeActTemplate, manifest.DepthStressStruct, desired);
-            if (apeAct != null && Same(apeAct, want)) return;
-            plan.ApeAct = new ApeActWrite();
-            plan.ApeAct.NewBytes = want;
+            if (apeAct != null && Same(apeAct, w.NewBytes)) return;
+            plan.ApeAct = w;
+
+            // On this build's own ape.act, a feature that is and stays as it was
+            // isn't part of the change. An older build's is replaced for both.
+            if (apeAct == null || !Same(apeAct, ApeAct.Build(apeActTemplate, manifest, Current))) return;
+            w.DepthStress = desired.DepthApplied != Current.DepthApplied
+                || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct);
+            w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied
+                || !SameStruct(apeAct, w.NewBytes, manifest.TorpedoFaultsStruct);
+        }
+
+        static bool SameStruct(byte[] a, byte[] b, ApeActStruct s)
+        {
+            for (int i = s.Offset; i < s.Offset + s.Size; i++) if (a[i] != b[i]) return false;
+            return true;
         }
 
         /// <summary>The crush-time patch's writes. A class another mod has changed,
@@ -664,7 +700,13 @@ namespace ApePatcher
 
         static bool Wanted(Patch p, PatchState desired)
         {
-            return p.Id == Manifest.HullPatchId ? desired.HullApplied : desired.DieselApplied;
+            switch (p.Id)
+            {
+                case Manifest.HullPatchId: return desired.HullApplied;
+                case Manifest.DieselPatchId: return desired.DieselApplied;
+                case Manifest.ContactPromptPatchId: return desired.NoContactPromptApplied;
+            }
+            throw new PatchException("The manifest's patch " + p.Id + " has no setting.");
         }
 
         byte[] TargetRun(Patch p, Site s, PatchState desired)
@@ -761,7 +803,7 @@ namespace ApePatcher
                     ?? "APE does not recognise this install and will not write to it.";
                 return report;
             }
-            if (GameIsRunning())
+            if (GameRunning())
             {
                 report.Message = "SH3 is running. Close the game before applying, so APE is "
                     + "not writing to a binary Windows currently has loaded.";
@@ -807,6 +849,13 @@ namespace ApePatcher
                     + Fmt.Int((int)PatchState.MotorDamageMin) + "-" + Fmt.Int((int)PatchState.MotorDamageMax)
                     + " %/s, hull multiplier " + Fmt.F1(PatchState.HullMultMin) + "-"
                     + Fmt.F1(PatchState.HullMultMax) + ".";
+                return report;
+            }
+
+            if (desired.TorpedoFaultsApplied && !desired.TorpedoRateValid)
+            {
+                report.Message = "APE refused to write: the torpedo fault rate must be from "
+                    + Fmt.F1(PatchState.TorpedoRateMin) + " to " + Fmt.F1(PatchState.TorpedoRateMax) + ".";
                 return report;
             }
 
@@ -884,8 +933,17 @@ namespace ApePatcher
                 report.SitesWritten.Add(MotorZoneFix.RelativePath
                     + (plan.Zones.Restore ? " restored" : " [ElectricEngine1] Father"));
             if (plan.ApeAct != null)
-                report.SitesWritten.Add(DepthStress.FileName
-                    + (plan.ApeAct.Delete ? " removed" : " depth-stress constants"));
+            {
+                if (plan.ApeAct.Delete)
+                    report.SitesWritten.Add(ApeAct.FileName + " removed");
+                else
+                {
+                    if (plan.ApeAct.DepthStress)
+                        report.SitesWritten.Add(ApeAct.FileName + " depth-stress constants");
+                    if (plan.ApeAct.TorpedoFaults)
+                        report.SitesWritten.Add(ApeAct.FileName + " torpedo-faults settings");
+                }
+            }
 
             byte[] exeBackup = exe;
             IniFile iniBackup = ini;
@@ -1006,7 +1064,7 @@ namespace ApePatcher
             ini = newIni;
             menuText = newMenu;
             report.Ok = true;
-            report.Message = Describe(plan);
+            report.Message = Describe(plan, desired);
 
             // The window has to keep describing the install, so re-read it.
             Read();
@@ -1063,7 +1121,7 @@ namespace ApePatcher
                 + "hardcode fixes before trying once more.";
         }
 
-        static string Describe(WritePlan plan)
+        static string Describe(WritePlan plan, PatchState desired)
         {
             Dictionary<string, int> byPatch = new Dictionary<string, int>(StringComparer.Ordinal);
             List<string> order = new List<string>();
@@ -1082,16 +1140,26 @@ namespace ApePatcher
             if (plan.Zones != null)
                 parts.Add(MotorZoneFix.PatchName + " (" + MotorZoneFix.RelativePath
                     + (plan.Zones.Restore ? " restored)" : ")"));
-            if (plan.ApeAct != null || plan.Clock != null)
+            if (plan.Touches(DepthStress.PatchId))
             {
                 List<string> what = new List<string>();
-                if (plan.ApeAct != null)
-                    what.Add(DepthStress.FileName + (plan.ApeAct.Delete ? " removed" : " deployed"));
+                if (plan.ApeAct != null && plan.ApeAct.DepthStress) what.Add(DescribeApeAct(plan, desired.DepthApplied));
                 if (plan.Clock != null)
                     what.Add(Sh3ExeName + (plan.Clock.Restore ? " clock code removed" : " clock code added"));
                 parts.Add(DepthStress.PatchName + " (" + string.Join(", ", what.ToArray()) + ")");
             }
+            if (plan.Touches(TorpedoFaults.PatchId))
+                parts.Add(TorpedoFaults.PatchName + " (" + DescribeApeAct(plan, desired.TorpedoFaultsApplied) + ")");
             return "Written: " + string.Join(", ", parts.ToArray()) + ".";
+        }
+
+        /// <summary>What happened to ape.act, for a feature that is now `on` or
+        /// off. The file stays when the other feature still needs it.</summary>
+        static string DescribeApeAct(WritePlan plan, bool on)
+        {
+            return plan.ApeAct.Delete ? ApeAct.FileName + " removed"
+                : on ? ApeAct.FileName + " deployed"
+                : "switched off in " + ApeAct.FileName;
         }
 
         /// <summary>Check every site's invariant context bytes for sh3.exe, never
@@ -1259,7 +1327,7 @@ namespace ApePatcher
                 + Environment.NewLine + Environment.NewLine
                 + "Your install may now be inconsistent: " + Sh3ExeName + ", " + HsieIniName + ", "
                 + MenuTextName + ", a data/Submarine .zon file, " + MotorZoneFix.RelativePath
-                + " or " + DepthStress.FileName
+                + " or " + ApeAct.FileName
                 + " may still hold the change APE just made."
                 + Environment.NewLine + Environment.NewLine
                 + "To recover: close APE, make sure the game folder is writable (not read-only, "
@@ -1447,13 +1515,13 @@ namespace ApePatcher
                 Exception rest = RollBack(undo);
                 if (rollbackFailure == null) rollbackFailure = rest;
 
-                string what = (w.Delete ? "remove " : "write ") + DepthStress.FileName;
+                string what = (w.Delete ? "remove " : "write ") + ApeAct.FileName;
                 if (rollbackFailure != null)
                     return PartlyRolledBack(what, apeFailure, rollbackFailure);
-                if (!w.Delete) return CannotWrite(DepthStress.FileName, apeFailure);
-                return "APE could not remove " + DepthStress.FileName + ": " + apeFailure.Message
+                if (!w.Delete) return CannotWrite(ApeAct.FileName, apeFailure);
+                return "APE could not remove " + ApeAct.FileName + ": " + apeFailure.Message
                     + Environment.NewLine + "Nothing was changed, in any file. Close SH3 and "
-                    + "anything else using " + DepthStress.FileName + ", then try again.";
+                    + "anything else using " + ApeAct.FileName + ", then try again.";
             }
             return null;
         }

@@ -10,4 +10,7 @@ APE is intended to eventually be shared with the OAE/SH3 modding community, not 
 > necessary when crush-depth damage is implemented (see `.scratch/depth-pressure-stress/`).
 > Revisit this ADR then; until then it describes the intended end state, not the shipped one.
 
+> **Status note (2026-12-03):** no `LoadLibrary` call site exists or is needed; stock
+> `sh3.exe` loads every `*.act` in the game folder (ADR-0002's 2026-11-25 note).
+
 Decided: the JSGME-installable package contains only `ape.act` and `data/Cfg/ape.cfg`. The `sh3.exe` `LoadLibrary` call site (see ADR-0002) is applied by a standalone patcher tool that end users run once against their own OAE `sh3.exe`. This avoids ever redistributing modified copyrighted binary bytes, and the same tool doubles as the internal tool used to reapply the patch after OAE rebuilds during development. Whether to also offer a pre-patched exe as an alternative distribution path is deliberately left open for later.

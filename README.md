@@ -1,15 +1,15 @@
 # APE Patch Extensions
 
-APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardcode patches, adding new tunable behavior — currently a reworked u-tanker hull-repair rate, a rewritten diesel-engine damage model, depth stress, and one crush-time setting for every U-boat.
+APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardcode patches, adding new tunable behavior — currently a reworked u-tanker hull-repair rate, a rewritten diesel-engine damage model, depth stress, historical torpedo faults, and one crush-time setting for every U-boat.
 
 ## Usage
 
-![The APE GUI patcher](images/APE_v1.14.png)
+![The APE GUI patcher, showing the torpedo-fault settings against a KC 2.5 install](images/APE%20v1.16.png)
 
 - **The GUI patcher** (`src/patcher_gui/`) — a standalone Windows tool you
   drop in the SH3 game root. It finds your install, shows what's currently
-  applied, lets you edit the hull-repair, diesel-damage, crush-time and
-  depth-stress settings, and commits every change as a verified write to
+  applied, lets you edit the hull-repair, diesel-damage, crush-time,
+  depth-stress and torpedo-fault settings, and commits every change as a verified write to
   `sh3.exe`, `hsie.ini`, `data/Menu/en_menu.txt`, `data/Zones.cfg` and the
   U-boats' `.zon` files. Unchecking a feature and applying it again restores the original
   bytes exactly — that's the uninstaller.
@@ -19,6 +19,14 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
   running, both motors take damage. The patcher deploys `ape.act` into the
   game folder with the player's values written in. Stock `sh3.exe` loads
   every `*.act` there at startup, so nothing else is installed.
+- **Torpedo faults** (`ape.act`) — the player's torpedoes fail in the ways the real
+  ones did: circular runs, surface and deep runners, Duds, early explosions, shots
+  that never leave the tube, and more, by torpedo type, date and sometimes weather.
+  They replace the game's own torpedo failures and h.sie's, in the running game only.
+  Five groups can be switched off one by one, and one fault rate scales every chance.
+  It needs the game's "Dud torpedoes" realism option, and works in single player on
+  OAE 2.0 TEST_3 and GWX-KC 2.5; on any other code it changes nothing. Notes for
+  testers and modders: [`docs/torpedo-faults-testing.md`](docs/torpedo-faults-testing.md).
 - **Starboard motor zone fix** — The GWX damage model, used by OAE and GWX-KC, puts the
   starboard electric motor in the bow quarters (`data/Zones.cfg`,
   `[ElectricEngine1] Father=24`; stock SH3 has 30, the electric engine room).
@@ -26,6 +34,10 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
   there repairs it. This optional fix sets it back to 30, keeping the
   original as `Zones.cfg.ape-orig` for the revert. Without it, send your
   repair team to the bow quarters to fix the starboard motor.
+- **No contact prompt** — the game no longer stops to ask what to do ("MERCHANT
+  SPOTTED!": engage, maintain orders or dive) when a warship, merchant,
+  submarine or aircraft is sighted. The boat keeps its current orders, even if
+  you saved another default action. The crew still reports normally.
 - **h.sie's clock code** — Depth stress reads the game clock through a small
   cave of h.sie's in `sh3.exe` (at `0x004C2115`, mirroring the clock to
   `0x0063FF80`). Some installs' `sh3.exe` lack it, GWX-KC 2.5's among them.
@@ -37,7 +49,7 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
 Diesel damage builds on h.sie's own Diesel Damage switch, which is off by
 default in OAE and GWX. If the patcher shows it as unavailable, turn the
 switch on in `HsieOptionsSelector`, then reopen APE. APE reads h.sie's
-switches but never changes them.
+switches but never changes them on disk.
 
 ## Download
 
@@ -68,6 +80,7 @@ cmake --preset x86-release           in a vcvars32 shell, then
 cmake --build --preset x86-release   -> build\x86-release\ape.act (embedded by build.cmd)
 src\patcher_gui\build.cmd            -> dist\ApePatchExtensions_v<ver>.exe
 src\patcher_gui\build.cmd run        build and launch against the live install
+src\patcher_gui\build.cmd test       -> dist\ApePatchExtensions_TEST-BUILD_<commit>.exe
 tests\patcher_gui\run.cmd            run the patcher test suite
 ```
 
@@ -90,7 +103,7 @@ patcher's internal shape and test conventions.
 ## Special thanks
 
 **Stoss (M. Hamacher on YouTube)** shaped depth stress more than anyone
-else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks!
+else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks!
 
 ## Attribution
 

@@ -1,7 +1,23 @@
 # Runtime effect via DLL injection + an in-module loop, not an inline hook
 
+> **Status note (2026-12-26): torpedo faults is the exception the last paragraph allows for.**
+> That feature (`.scratch/torpedo-faults/PRD.md`) hooks game functions: the two calls that fire
+> a torpedo, and the per-step steering and destructor slots of a torpedo's class. A loop that reads
+> and writes memory can't do its work: a shot can only be refused, or its fault rolled, at the moment
+> it is ordered; a fault has to be steered in every simulation step, which are at most 0.05 s apart
+> even under time compression; and a destroyed torpedo's address can be reused, so its entry has to
+> go in its destructor. The limits: nothing is hooked unless the player turns the feature on, every
+> hook site's bytes are checked first, and one mismatch leaves the whole feature off. Every other
+> feature still runs alongside the game without hooks.
+>
+> It is also the one exception to "APE never writes h.sie's flag table". h.sie's torpedo failure fix
+> would add its own failures to these, and it reads its switch at every shot. So at each order the
+> feature sets that one byte in memory: 0 in single player, the value it found in any other mode.
+> It does so only after its hooks are in, so a failed start leaves the fix working, and never on disk.
+> The sites and signatures are in `docs/re-notes/12-torpedo-faults-hooks.md`.
+
 APE needs to change existing game behavior (starting with crush-depth damage) at runtime. Considered a static binary patch to a target function's own bytes, an inline hook that replaces a target function via a trampoline (MinHook), and running APE's own logic in-process alongside the game while only reading/writing game memory (trainer-style, but in-process).
 
-Chose **DLL injection plus an in-module loop that only reads and writes game memory** — APE does not hook, replace, or route through any stock SH3 function. `ape.act` is loaded via a dedicated `LoadLibrary` call site (ADR-0002); its `DllMain` spawns a background loop thread that resolves live values and applies effects by writing memory directly. This follows the convention experienced developers in this space learned the hard way: never patch, route through, or otherwise interact with stock SH3 functions — write your own that live alongside. It also proved *necessary* here: two RE sessions showed OAE has no crush-depth-specific function to hook (pressure damage is synthesized as a generic impact through the shared collision solver), so there was no clean inline-hook seam to take.
+Chose **DLL injection plus an in-module loop that only reads and writes game memory** — APE does not hook, replace, or route through any stock SH3 function. `ape.act` is loaded by `sh3.exe`'s own `*.act` folder scan (ADR-0002's 2026-11-25 note); its `DllMain` spawns a background loop thread that resolves live values and applies effects by writing memory directly. This follows the convention experienced developers in this space learned the hard way: never patch, route through, or otherwise interact with stock SH3 functions — write your own that live alongside. It also proved *necessary* here: two RE sessions showed OAE has no crush-depth-specific function to hook (pressure damage is synthesized as a generic impact through the shared collision solver), so there was no clean inline-hook seam to take.
 
-Consequences: MinHook is not used and has no current user in the suite — the "inline hook" half of the original decision is dropped. The `LoadLibrary` **injection** is retained. New hacks follow the same pattern: add a routine inside `ape.act` that reads/writes memory from the loop, rather than statically patching or inline-hooking a target function. Should a future hack genuinely require intercepting a function, inline hooking can be reconsidered then, as a deliberate exception to the alongside principle — not the default.
+Consequences: MinHook is not used and has no current user in the suite — the "inline hook" half of the original decision is dropped. Loading as a DLL is retained. New hacks follow the same pattern: add a routine inside `ape.act` that reads/writes memory from the loop, rather than statically patching or inline-hooking a target function. Should a future hack genuinely require intercepting a function, inline hooking can be reconsidered then, as a deliberate exception to the alongside principle — not the default.

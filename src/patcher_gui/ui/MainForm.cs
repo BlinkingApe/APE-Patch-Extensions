@@ -53,9 +53,20 @@ namespace ApePatcher.Ui
         Control depthFields;
         List<DepthField> depthInputs = new List<DepthField>();
 
+        // torpedo faults (.scratch/torpedo-faults/PRD.md)
+        CheckBox torpedoOn;
+        Label torpedoTitle, torpedoDudNote, torpedoState, torpedoNote;
+        Control torpedoFields;
+        CheckBox[] torpedoGroups;   // one per TorpedoFaults.Groups
+        NumericUpDown torpedoRate;
+
         // starboard motor zone fix (depth-pressure-stress ticket 33)
         CheckBox zoneOn;
         Label zoneTitle, zoneState;
+
+        // no contact prompt
+        CheckBox contactOn;
+        Label contactTitle, contactState;
 
         class DepthField
         {
@@ -343,6 +354,58 @@ namespace ApePatcher.Ui
             depthNote.Margin = new Padding(22, 2, 0, 12);
             column.Controls.Add(depthNote);
 
+            // ---- torpedo faults
+            torpedoOn = new CheckBox();
+            torpedoOn.AutoSize = true;
+            torpedoOn.Text = "";
+            torpedoTitle = Widgets.Label(TorpedoFaults.PatchName, Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(torpedoOn, torpedoTitle));
+            torpedoOn.CheckedChanged += delegate { if (!binding) { desired.TorpedoFaultsApplied = torpedoOn.Checked; Sync(); } };
+
+            torpedoDudNote = Widgets.Wrapped(TorpedoFaults.DudOptionNote, Look.Base, Look.Warn, inner);
+            torpedoDudNote.Margin = new Padding(22, 2, 0, 0);
+            column.Controls.Add(torpedoDudNote);
+
+            torpedoState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            torpedoState.Margin = new Padding(22, 2, 0, 4);
+            column.Controls.Add(torpedoState);
+            foreach (Control c in new Control[] { torpedoOn, torpedoTitle, torpedoState })
+                tips.SetToolTip(c, TorpedoFaults.LaunchNote);
+
+            FlowLayoutPanel torpedoStack = new FlowLayoutPanel();
+            torpedoStack.FlowDirection = FlowDirection.TopDown;
+            torpedoStack.WrapContents = false;
+            torpedoStack.AutoSize = true;
+            torpedoStack.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            torpedoStack.Margin = new Padding(0, 0, 0, 0);
+            torpedoFields = torpedoStack;
+            column.Controls.Add(torpedoStack);
+
+            torpedoGroups = new CheckBox[TorpedoFaults.Groups.Length];
+            for (int i = 0; i < torpedoGroups.Length; i++)
+            {
+                TorpedoGroup group = TorpedoFaults.Groups[i];
+                CheckBox box = new CheckBox();
+                box.AutoSize = true;
+                box.Text = group.Name;
+                box.CheckedChanged += delegate { if (!binding) { group.Set(desired, box.Checked); Sync(); } };
+                tips.SetToolTip(box, group.Tip);
+                torpedoStack.Controls.Add(Fields(new Control[] { box }));
+                torpedoGroups[i] = box;
+            }
+
+            torpedoRate = Widgets.Num((decimal)desired.TorpedoRate, (decimal)PatchState.TorpedoRateMin,
+                (decimal)PatchState.TorpedoRateMax, 1, 0.1m, 72);
+            torpedoRate.ValueChanged += delegate { if (!binding) { desired.TorpedoRate = (double)torpedoRate.Value; Sync(); } };
+            Label torpedoRateLabel = Widgets.Label("Fault rate ×", Look.Base, Look.Dim);
+            tips.SetToolTip(torpedoRate, TorpedoFaults.RateTip);
+            tips.SetToolTip(torpedoRateLabel, TorpedoFaults.RateTip);
+            torpedoStack.Controls.Add(Fields(new Control[] { torpedoRateLabel, torpedoRate }));
+
+            torpedoNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
+            torpedoNote.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(torpedoNote);
+
             // ---- starboard motor zone fix
             zoneOn = new CheckBox();
             zoneOn.AutoSize = true;
@@ -366,6 +429,18 @@ namespace ApePatcher.Ui
             tips.SetToolTip(zoneOn, zoneTip);
             tips.SetToolTip(zoneTitle, zoneTip);
             tips.SetToolTip(zoneState, zoneTip);
+
+            // ---- no contact prompt
+            contactOn = new CheckBox();
+            contactOn.AutoSize = true;
+            contactOn.Text = "";
+            contactTitle = Widgets.Label("No contact prompt", Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(contactOn, contactTitle));
+            contactOn.CheckedChanged += delegate { if (!binding) { desired.NoContactPromptApplied = contactOn.Checked; Sync(); } };
+
+            contactState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            contactState.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(contactState);
 
             return column;
         }
@@ -506,7 +581,11 @@ namespace ApePatcher.Ui
             List<Control> order = new List<Control>(new Control[] { hullOn, hullMin, hullMax,
                 dieselOn, rate, bandLo, bandHi, crushOn, crushTime, depthOn });
             foreach (DepthField f in depthInputs) order.Add(f.Box);
+            order.Add(torpedoOn);
+            order.AddRange(torpedoGroups);
+            order.Add(torpedoRate);
             order.Add(zoneOn);
+            order.Add(contactOn);
             order.Add(apply);
             for (int i = 0; i < order.Count; i++)
             {
@@ -614,7 +693,9 @@ namespace ApePatcher.Ui
 
                 RenderCrush(install, supported);
                 RenderDepth(install, supported);
+                RenderTorpedoes(install, supported);
                 RenderZoneFix(install, supported);
+                RenderContactPrompt(supported);
                 RenderReview();
                 RenderApplyButton();
             }
@@ -664,6 +745,15 @@ namespace ApePatcher.Ui
                 : string.Join(" ", leftAlone.ToArray());
             Widgets.SetWrappedText(crushNote, problem, crushNote.Width);
             crushNote.Visible = problem.Length > 0;
+        }
+
+        void RenderContactPrompt(bool supported)
+        {
+            contactOn.Enabled = supported;
+            contactOn.Checked = desired.NoContactPromptApplied;
+            contactTitle.ForeColor = supported ? SystemColors.ControlText : Look.Dim;
+            Widgets.SetWrappedText(contactState, supported ? Review.ContactPromptText
+                : "Unavailable — APE does not recognise this install.", contactState.Width);
         }
 
         void RenderZoneFix(InstallReport install, bool supported)
@@ -736,6 +826,45 @@ namespace ApePatcher.Ui
             depthNote.Visible = problem.Length > 0;
         }
 
+        void RenderTorpedoes(InstallReport install, bool supported)
+        {
+            bool available = supported && install.Available(TorpedoFaults.PatchId);
+            bool deployed = supported && install.Applied(TorpedoFaults.PatchId);
+
+            torpedoOn.Enabled = available;
+            torpedoOn.Checked = desired.TorpedoFaultsApplied && available;
+            torpedoTitle.ForeColor = available ? SystemColors.ControlText : Look.Dim;
+            torpedoDudNote.Visible = torpedoOn.Checked;
+
+            string state =
+                !supported ? "Unavailable — APE does not recognise this install."
+                : !available ? "Unavailable — this build of APE carries no torpedo faults module."
+                : desired.TorpedoFaultsApplied && deployed
+                    ? "APE is applied. Unchecking it and applying brings the game's and h.sie's "
+                      + "own torpedo failures back."
+                : desired.TorpedoFaultsApplied
+                    ? "Replaces the game's and h.sie's torpedo failures. " + TorpedoFaults.LaunchNote
+                : "Not applied — the game's and h.sie's own torpedo failures are untouched.";
+            Widgets.SetWrappedText(torpedoState, state, torpedoState.Width);
+
+            bool fieldsLive = available && desired.TorpedoFaultsApplied;
+            for (int i = 0; i < torpedoGroups.Length; i++)
+            {
+                torpedoGroups[i].Enabled = fieldsLive;
+                torpedoGroups[i].Checked = TorpedoFaults.Groups[i].On(desired);
+            }
+            torpedoRate.Enabled = fieldsLive;
+            torpedoRate.Value = Clamp((decimal)desired.TorpedoRate, torpedoRate);
+            torpedoFields.Visible = supported;
+
+            string problem = fieldsLive && !desired.TorpedoRateValid
+                ? "The fault rate is out of range: " + Fmt.F1(PatchState.TorpedoRateMin) + " to "
+                    + Fmt.F1(PatchState.TorpedoRateMax) + "."
+                : "";
+            Widgets.SetWrappedText(torpedoNote, problem, torpedoNote.Width);
+            torpedoNote.Visible = problem.Length > 0;
+        }
+
         static decimal Clamp(decimal v, NumericUpDown n)
         {
             return v < n.Minimum ? n.Minimum : (v > n.Maximum ? n.Maximum : v);
@@ -752,7 +881,7 @@ namespace ApePatcher.Ui
 
             rowPath.Text = "path      " + install.InstallPath;
             rowBuild.Text = "h.sie     " + install.HsieVersion
-                + "   sha " + install.ShortSha + "…" + "   APE " + ApeVersion.Current;
+                + "   sha " + install.ShortSha + "…" + "   APE " + ApeVersion.Shown;
         }
 
         void RenderStats()
@@ -825,7 +954,8 @@ namespace ApePatcher.Ui
             bool valid = (!desired.HullApplied || desired.HullValid)
                       && (!desired.DieselApplied || desired.DieselValid)
                       && (!desired.CrushApplied || desired.CrushTimeValid)
-                      && (!desired.DepthApplied || desired.DepthStressValid);
+                      && (!desired.DepthApplied || desired.DepthStressValid)
+                      && (!desired.TorpedoFaultsApplied || desired.TorpedoRateValid);
             bool anything = !session.Plan(desired).Empty;
 
             apply.Enabled = session.Install.Supported && valid && anything;

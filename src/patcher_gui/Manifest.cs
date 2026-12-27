@@ -107,7 +107,7 @@ namespace ApePatcher
     }
 
     /// <summary>One magic-marked constants struct inside ape.act (ADR-0006): where
-    /// the build put it in the template, and where each float32 field sits in
+    /// the build put it in the template, and where each 4-byte field sits in
     /// it. Recorded by tools/re-static/gen_manifest.py from the built ape.act.</summary>
     public class ApeActStruct
     {
@@ -136,7 +136,10 @@ namespace ApePatcher
     {
         public const string HullPatchId = "hull-repair";
         public const string DieselPatchId = "diesel-damage";
+        public const string ContactPromptPatchId = "no-contact-prompt";
         public const string DepthStressStructId = "depth-stress";
+        public const string FeatureFlagsStructId = "feature-flags";
+        public const string TorpedoFaultsStructId = "torpedo-faults";
 
         public int Schema;
         public int FlagTableOffset;
@@ -148,6 +151,14 @@ namespace ApePatcher
         /// <summary>Depth stress's constants struct in ape.act; null when the
         /// manifest records none.</summary>
         public ApeActStruct DepthStressStruct;
+
+        /// <summary>Which runtime features are on in ape.act; null when the
+        /// manifest records none.</summary>
+        public ApeActStruct FeatureFlagsStruct;
+
+        /// <summary>Torpedo faults' settings struct in ape.act; null when the
+        /// manifest records none.</summary>
+        public ApeActStruct TorpedoFaultsStruct;
 
         public Patch Patch(string id)
         {
@@ -215,6 +226,8 @@ namespace ApePatcher
                 {
                     ApeActStruct st = ReadApeActStruct(Json.Obj(so));
                     if (st.Id == DepthStressStructId) m.DepthStressStruct = st;
+                    if (st.Id == FeatureFlagsStructId) m.FeatureFlagsStruct = st;
+                    if (st.Id == TorpedoFaultsStructId) m.TorpedoFaultsStruct = st;
                 }
             return m;
         }
@@ -230,9 +243,10 @@ namespace ApePatcher
             foreach (object fo in Json.Arr(Json.Get(s, "fields")))
             {
                 Dictionary<string, object> f = Json.Obj(fo);
-                if (Json.Str(f, "type") != "f32")
+                string type = Json.Str(f, "type");
+                if (type != "f32" && type != "u32")
                     throw new PatchException("The manifest's ape.act struct " + st.Id
-                        + " has a field that is not f32.");
+                        + " has a field that is neither f32 nor u32.");
                 st.Fields[Json.Str(f, "id")] = Json.Int(f, "at");
             }
             return st;

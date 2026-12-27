@@ -64,6 +64,24 @@ namespace ApePatcher.Tests
             Check.Equal(iniBefore, fx.IniText(), "hsie.ini is untouched");
         }
 
+        public static void Test_NothingIsWrittenWhileTheGameRuns()
+        {
+            Fixtures.Install fx = Fixtures.Stock(false);
+            PatchSession session = fx.Session();
+            session.GameRunning = delegate { return true; };
+            byte[] exeBefore = fx.ExeBytes();
+            string iniBefore = fx.IniText();
+
+            PatchState want = session.Current.Clone();
+            want.HullApplied = true;
+            WriteReport report = session.Apply(want);
+
+            Check.False(report.Ok, "the commit is refused");
+            Check.Contains("SH3 is running", report.Message, "and says why");
+            Check.Bytes(exeBefore, fx.ExeBytes(), "sh3.exe is untouched");
+            Check.Equal(iniBefore, fx.IniText(), "hsie.ini is untouched");
+        }
+
         public static void Test_TheDieselFlagDecidesWhetherTheFeatureIsAvailable()
         {
             // h.sie's own Diesel Damage switch is 0x00 in every surveyed install,

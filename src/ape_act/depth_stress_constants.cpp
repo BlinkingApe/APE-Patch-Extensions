@@ -6,24 +6,19 @@
 //
 // It must stay a non-const object in .data. A const one could land in .rdata
 // and, worse, be constant-folded into the code that reads it, so the
-// patcher's bytes would never be seen. read_deployed_constants() reads it
-// through a volatile pointer for the same reason.
+// patcher's bytes would never be seen. read_deployed() reads it through a
+// volatile pointer for the same reason.
 
 #include "ape_act/depth_stress_constants.hpp"
+
+#include "ape_act/deployed.hpp"
 
 namespace ape {
 namespace depth_stress {
 
 Constants g_constants = kDefaultConstants;
 
-Constants read_deployed_constants() {
-  const volatile unsigned char* src =
-      reinterpret_cast<const volatile unsigned char*>(&g_constants);
-  Constants c{};
-  unsigned char* dst = reinterpret_cast<unsigned char*>(&c);
-  for (std::size_t i = 0; i < sizeof(Constants); ++i) dst[i] = src[i];
-  return c;
-}
+Constants read_deployed_constants() { return read_deployed(g_constants); }
 
 }  // namespace depth_stress
 }  // namespace ape

@@ -1,5 +1,22 @@
 # ape.act-owned constants live in a marked struct inside a patcher-deployed ape.act, not a config file
 
+> **Status note (2026-12-26): `ape.act` serves two features, depth stress and torpedo faults**
+> (`.scratch/torpedo-faults/PRD.md`), so its being deployed no longer says which is on. A second
+> marked struct (`src/core/feature_flags.hpp`, marker `APEFEAT1`, 20 bytes) holds one on/off flag
+> per feature and nothing else; each feature's settings stay in its own struct, as decided below.
+> The depth-stress struct and its version are unchanged, because raising the version would make older
+> files unreadable. An `ape.act` without the flags is from v1.15 or earlier and reads back as depth
+> stress on, torpedo faults off. The patcher deploys the file while either flag is wanted and
+> deletes it when neither is; a feature that is off keeps the template's defaults. Torpedo faults'
+> settings are a third struct (`src/mods/torpedo_faults/settings.hpp`, marker `APETORP1`, 36 bytes).
+> The manifest records every struct's offset.
+>
+> **Exception: torpedo faults reads an optional text file**, `ape-torpedoes.ini` in the game
+> folder. It holds individual fault rates for modders, and a trace and forced faults for testers. That
+> is dozens of numbers the patcher's window has no place for, and nobody should have to rebuild APE to
+> tune or test them. Player settings still live in the marked struct only: the patcher never
+> creates, reads or mentions the file, and without it every value is the built-in one.
+
 > **Status note (2026-11-25): the `ape.act` half is implemented, for depth stress**
 > (`.scratch/depth-pressure-stress/`, ticket 21). Crush-depth damage was dropped (ADR-0008);
 > depth stress is the first mod with a struct. `ape.act` carries it in `.data`
@@ -74,6 +91,9 @@ doesn't check out, the loop for that mod simply doesn't run, the same way a miss
 `ape.cfg` currently makes it log and return rather than run with garbage values.
 
 ## Left open
+
+> **Status note (2026-12-03):** no `LoadLibrary` call site exists or is needed; stock
+> `sh3.exe` loads every `*.act` in the game folder (ADR-0002's 2026-11-25 note). The question below is moot.
 
 Whether `sh3.exe`'s dedicated `LoadLibrary` call site for `ape.act` (ADR-0002) tolerates
 `ape.act` being absent from the game root has not been RE'd or confirmed — h.sie's and

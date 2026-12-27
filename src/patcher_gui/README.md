@@ -1,8 +1,8 @@
 # APE Patch Extensions — the GUI patcher
 
 One exe, dropped in the SH3 game root. It finds the install by its own location,
-shows what is currently applied, lets the player edit hull repair and diesel
-damage, and commits every change in one verified write. Unchecking a feature and
+shows what is currently applied, lets the player edit hull repair, diesel damage,
+crush time, depth stress and torpedo faults, and commits every change in one verified write. Unchecking a feature and
 applying restores the original bytes exactly — that is the uninstaller.
 
 Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
@@ -12,6 +12,7 @@ Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
 ```
 src\patcher_gui\build.cmd            -> dist\ApePatchExtensions.exe
 src\patcher_gui\build.cmd run        build and launch against the live install
+src\patcher_gui\build.cmd test       a test build: the commit in its name, TEST BUILD in its window
 tests\patcher_gui\run.cmd            the test suite, swept over two cultures
 tests\patcher_gui\run.cmd Session    one class or case
 ```
@@ -41,6 +42,8 @@ ZonFile       the crush-time patch's store: finds the playable U-boat .zon
               files, parses Hit_Points/CrashSpeed by key, and judges each as
               stock, APE's, changed by another mod, or unreadable. Keeps a
               pristine <name>.zon.ape-orig for the revert (ADR-0010).
+ApeAct        the runtime features' store: ape.act's marked structs, holding
+              which features are on and each one's settings (ADR-0006).
 PatchSession  the only seam. Open reports what an install is and holds; Apply
               verifies every site and writes all of it or none of it.
 IniFile       surgical hsie.ini editing -- named keys only, everything else

@@ -44,16 +44,50 @@ APE_ACT_TEMPLATE = "build/x86-release/ape.act"
 DEPTH_STRESS_MAGIC = b"APEDPTH1"
 DEPTH_STRESS_VERSION = 2  # 2: motor flooding damage replaced wear (ticket 31)
 DEPTH_STRESS_FIELDS = [
-    # (name, offset in the struct, what the patcher writes there)
-    ("tier2_depth_m", 12, "metres"),
-    ("flood_threshold", 16, "flooding threshold % / 100"),
-    ("motor_damage_per_s", 20, "motor damage %/game-s / 100"),
-    ("t1_seep_per_s", 24, "leakage %/min / 6000"),
-    ("t1_hull_mult", 28, "multiplier"),
-    ("t2_seep_per_s", 32, "leakage %/min / 6000"),
-    ("t2_hull_mult", 36, "multiplier"),
+    # (name, offset in the struct, type, what the patcher writes there)
+    ("tier2_depth_m", 12, "f32", "metres"),
+    ("flood_threshold", 16, "f32", "flooding threshold % / 100"),
+    ("motor_damage_per_s", 20, "f32", "motor damage %/game-s / 100"),
+    ("t1_seep_per_s", 24, "f32", "leakage %/min / 6000"),
+    ("t1_hull_mult", 28, "f32", "multiplier"),
+    ("t2_seep_per_s", 32, "f32", "leakage %/min / 6000"),
+    ("t2_hull_mult", 36, "f32", "multiplier"),
 ]
 DEPTH_STRESS_SIZE = 40
+
+# Which runtime features are on (src/core/feature_flags.hpp), the same kind of
+# contract.
+FEATURE_FLAGS_MAGIC = b"APEFEAT1"
+FEATURE_FLAGS_VERSION = 1
+FEATURE_FLAGS_FIELDS = [
+    ("depth_stress", 12, "u32", "0 off, 1 on"),
+    ("torpedo_faults", 16, "u32", "0 off, 1 on"),
+]
+FEATURE_FLAGS_SIZE = 20
+
+# Torpedo faults' settings (src/mods/torpedo_faults/settings.hpp), the same kind
+# of contract.
+TORPEDO_FAULTS_MAGIC = b"APETORP1"
+TORPEDO_FAULTS_VERSION = 1
+TORPEDO_FAULTS_FIELDS = [
+    ("multiplier", 12, "f32", "multiplier"),
+    ("course", 16, "u32", "0 off, 1 on"),
+    ("depth", 20, "u32", "0 off, 1 on"),
+    ("pistol", 24, "u32", "0 off, 1 on"),
+    ("pattern", 28, "u32", "0 off, 1 on"),
+    ("propulsion", 32, "u32", "0 off, 1 on"),
+]
+TORPEDO_FAULTS_SIZE = 36
+
+# Every marked struct in ape.act: (id, marker, version, size, fields).
+APE_ACT_STRUCTS = [
+    ("depth-stress", DEPTH_STRESS_MAGIC, DEPTH_STRESS_VERSION,
+     DEPTH_STRESS_SIZE, DEPTH_STRESS_FIELDS),
+    ("feature-flags", FEATURE_FLAGS_MAGIC, FEATURE_FLAGS_VERSION,
+     FEATURE_FLAGS_SIZE, FEATURE_FLAGS_FIELDS),
+    ("torpedo-faults", TORPEDO_FAULTS_MAGIC, TORPEDO_FAULTS_VERSION,
+     TORPEDO_FAULTS_SIZE, TORPEDO_FAULTS_FIELDS),
+]
 
 # h.sie appends .pcode at VA 0x633000 / raw 0x145000 and .pconst at VA 0x63C000 /
 # raw 0x14E000 -- the same delta for both (docs/re-notes/03, sec.1).
@@ -62,6 +96,23 @@ VA_TO_FILE = 0x4EE000
 
 def off(va):
     return va - VA_TO_FILE
+
+
+# sh3.exe's own .text (0x401000-0x51D000) sits at its RVA in the file, unlike
+# h.sie's appended sections above.
+TEXT_TO_FILE = 0x400000
+TEXT_END = 0x51D000
+
+# The Contact Prompt's function, from its shared "handled, show nothing" exit at
+# 0x47DC1B to the test of the saved default action (docs/re-notes/13).
+CONTACT_PROMPT_EXIT = (
+    "5f5d5eb0015bc20400"      # 47DC1B pop edi/ebp/esi; mov al,1; pop ebx; ret 4
+    "e85765060084c074ee"      # 47DC24 surface targets: can the deck gun engage?
+    "8b0db04954008b91d80000008b8a3c080000e8bcd9ffffebd1"
+)
+CONTACT_PROMPT_ASK = "e875100900"   # 47DC46 call GetGameplaySettings
+CONTACT_PROMPT_SKIP = "ebd3909090"  # 47DC46 jmp 0x47DC1B; nops
+CONTACT_PROMPT_TEST = "8b8cb8a000000085c9741d"  # 47DC4B the saved default; 0 -> show
 
 
 # Ticket 13: APE no longer identifies a specific sh3.exe build. Every site's
@@ -167,7 +218,7 @@ def exe_site(sid, va, original, context, field=None, source=None,
         "store": "sh3.exe",
         "encoding": encoding,
         "va": "0x%06X" % va,
-        "offset": off(va),
+        "offset": va - TEXT_TO_FILE if va < TEXT_END else off(va),
         "original": original,
         "context": [[at, b] for at, b in context],
     }
@@ -241,45 +292,48 @@ def pe32_sections(blob):
     return sections
 
 
-def locate_depth_stress(blob):
-    """File offset of the depth-stress constants struct in a built ape.act.
+def locate_struct(blob, sid, magic, version, struct_size):
+    """File offset of one marked struct in a built ape.act.
 
     The marker and version together must occur exactly once, inside .data:
-    the bare marker also appears in .rdata, where verify()'s compare keeps
-    its copy, so the marker alone is not enough.
+    the bare marker also appears outside it, where the module's own marker
+    check keeps its copy, so the marker alone is not enough.
     """
     sections = pe32_sections(blob)
-    head = DEPTH_STRESS_MAGIC + struct.pack("<I", DEPTH_STRESS_VERSION)
+    head = magic + struct.pack("<I", version)
     hits = []
     at = blob.find(head)
     while at != -1:
         hits.append(at)
         at = blob.find(head, at + 1)
     if len(hits) != 1:
-        raise ValueError("depth-stress marker+version found %d times, want 1"
-                         % len(hits))
+        raise ValueError("%s marker+version found %d times, want 1"
+                         % (sid, len(hits)))
     at = hits[0]
     for name, ptr, size in sections:
-        if name == ".data" and ptr <= at and at + DEPTH_STRESS_SIZE <= ptr + size:
+        if name == ".data" and ptr <= at and at + struct_size <= ptr + size:
             return at
-    raise ValueError("depth-stress struct at 0x%X is not inside .data" % at)
+    raise ValueError("%s struct at 0x%X is not inside .data" % (sid, at))
 
 
 def ape_act_block(path, previous):
-    """The manifest's ape.act store: where each constants struct sits.
+    """The manifest's ape.act store: where each marked struct sits.
 
-    With the template built, the offset is measured from it. Without it, only
-    the previously recorded offset is carried over (with a warning), so the
+    With the template built, the offsets are measured from it. Without it, only
+    the previously recorded offsets are carried over (with a warning), so the
     sh3.exe half of the manifest can still be regenerated and checked; the
     rest of the block is still rebuilt from this file, so a layout change here
     still shows up as drift.
     """
+    recorded = {s["id"]: s["offset"] for s in (previous or {}).get("structs", [])}
     if os.path.exists(path):
-        offset = locate_depth_stress(open(path, "rb").read())
-    elif previous is not None:
-        print("manifest: %s not built; reusing the recorded ape.act offset, "
+        blob = open(path, "rb").read()
+        offsets = {sid: locate_struct(blob, sid, magic, version, size)
+                   for sid, magic, version, size, _ in APE_ACT_STRUCTS}
+    elif all(s[0] in recorded for s in APE_ACT_STRUCTS):
+        print("manifest: %s not built; reusing the recorded ape.act offsets, "
               "unmeasured" % path, file=sys.stderr)
-        offset = previous["structs"][0]["offset"]
+        offsets = recorded
     else:
         raise ValueError("%s not built and no ape.act offsets recorded; build "
                          "the x86-release preset first" % path)
@@ -287,14 +341,14 @@ def ape_act_block(path, previous):
         "store": "ape.act",
         "template": APE_ACT_TEMPLATE,
         "structs": [{
-            "id": "depth-stress",
-            "offset": offset,
-            "size": DEPTH_STRESS_SIZE,
-            "magic": DEPTH_STRESS_MAGIC.hex(),
-            "version": DEPTH_STRESS_VERSION,
-            "fields": [{"id": n, "at": a, "type": "f32", "note": note}
-                       for n, a, note in DEPTH_STRESS_FIELDS],
-        }],
+            "id": sid,
+            "offset": offsets[sid],
+            "size": size,
+            "magic": magic.hex(),
+            "version": version,
+            "fields": [{"id": n, "at": a, "type": t, "note": note}
+                       for n, a, t, note in fields],
+        } for sid, magic, version, size, fields in APE_ACT_STRUCTS],
     }
 
 
@@ -496,6 +550,24 @@ def build(ape_act):
         ],
     }
 
+    contact = {
+        "id": "no-contact-prompt",
+        "name": "No contact prompt",
+        "flagIndex": None,
+        "sites": [
+            exe_site(
+                "contact-prompt-skip", 0x47DC1B,
+                original=CONTACT_PROMPT_EXIT + CONTACT_PROMPT_ASK + CONTACT_PROMPT_TEST,
+                context=[(0, CONTACT_PROMPT_EXIT), (48, CONTACT_PROMPT_TEST)],
+                encoding="fixed-rewrite",
+                replacement=CONTACT_PROMPT_EXIT + CONTACT_PROMPT_SKIP + CONTACT_PROMPT_TEST,
+                note="leaves the sighting handler before it reads the saved "
+                     "default action, by the exit 'Maintain current orders' "
+                     "takes: no prompt, and no saved Engage or Dive either",
+            ),
+        ],
+    }
+
     return {
         "schema": 2,
         "generator": "tools/re-static/gen_manifest.py",
@@ -504,7 +576,7 @@ def build(ape_act):
         "versionStringOffset": off(0x63CC00),
         "versionStringLength": 7,
         "clobberedAddresses": ["0x%06X" % a for a in CLOBBERED],
-        "patches": [hull, diesel],
+        "patches": [hull, diesel, contact],
         "apeAct": ape_act,
     }
 

@@ -3,6 +3,8 @@ REM Build APE Patch Extensions -- one exe, for the SH3 game root.
 REM
 REM   build.cmd            build to dist\ApePatchExtensions.exe
 REM   build.cmd run        build, then launch it against the live install
+REM   build.cmd test       a test build, no release: the commit is in the file's name
+REM                        instead of a version, and the window says TEST BUILD
 REM
 REM Steps, in order, because each one guards the next:
 REM   1. regenerate-and-diff the patch manifest (umbrella ticket 08's stale-
@@ -30,6 +32,11 @@ for /f "tokens=2 delims==;" %%v in ('findstr /c:"const string Current" "%HERE%Ve
 set APE_VERSION=%APE_VERSION_RAW:"=%
 set APE_VERSION=%APE_VERSION: =%
 set OUT=%DIST%\ApePatchExtensions_v%APE_VERSION%.exe
+set DEFINES=
+if /i "%~1"=="test" (
+  set DEFINES=/define:TEST_BUILD
+  for /f %%c in ('git -C "%ROOT%" describe --always --dirty --exclude "*"') do set OUT=%DIST%\ApePatchExtensions_TEST-BUILD_%%c.exe
+)
 
 REM Depth stress deploys this file (ticket 22), and the manifest's struct
 REM offset is measured from it, so it is required, not optional.
@@ -46,7 +53,7 @@ if errorlevel 1 exit /b 1
 
 if not exist "%DIST%" mkdir "%DIST%"
 
-"%CSC%" /nologo /target:winexe /out:"%OUT%" /optimize+ /warnaserror+ ^
+"%CSC%" /nologo /target:winexe /out:"%OUT%" /optimize+ /warnaserror+ %DEFINES% ^
   /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll ^
   /resource:"%MANIFEST%",ape-manifest.json ^
   /resource:"%APEACT%",ape.act ^

@@ -80,6 +80,10 @@ namespace ApePatcher
         // [ElectricEngine1] Father 24 -> 30. No values, only on or off.
         public bool MotorZoneFixApplied;
 
+        // No contact prompt (.scratch/no-contact-prompt): the box that asks what to do
+        // when a unit is first sighted. No values, only on or off.
+        public bool NoContactPromptApplied;
+
         public bool CrushTimeValid
         {
             get { return CrushTime >= CrushTimeMin && CrushTime <= CrushTimeMax; }
@@ -103,10 +107,19 @@ namespace ApePatcher
 
         public bool DepthApplied;
         public double Tier2Depth = 150;
-        public double Leakage1 = 0.35, Leakage2 = 0.6;
+        public double Leakage1 = 0.25, Leakage2 = 0.4;
         public double FloodThreshold = 20;
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;
+
+        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's other runtime
+        // feature. Off by default. Shown through TorpedoFaults.Groups (ApeAct.cs).
+        public const double TorpedoRateMin = 0.1, TorpedoRateMax = 3.0;   // x every chance
+
+        public bool TorpedoFaultsApplied;
+        public double TorpedoRate = 1.0;
+        public bool TorpedoCourse = true, TorpedoDepth = true, TorpedoPistol = true,
+                    TorpedoPattern = true, TorpedoPropulsion = true;
 
         static bool In(double v, double lo, double hi) { return v >= lo && v <= hi; }
 
@@ -115,6 +128,8 @@ namespace ApePatcher
         public bool FloodThresholdValid { get { return In(FloodThreshold, FloodThresholdMin, FloodThresholdMax); } }
         public bool MotorDamageValid { get { return In(MotorDamage, MotorDamageMin, MotorDamageMax); } }
         public static bool HullMultValid(double x) { return In(x, HullMultMin, HullMultMax); }
+
+        public bool TorpedoRateValid { get { return In(TorpedoRate, TorpedoRateMin, TorpedoRateMax); } }
 
         public bool DepthStressValid
         {

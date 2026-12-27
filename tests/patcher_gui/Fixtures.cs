@@ -59,6 +59,14 @@ namespace ApePatcher.Tests
             return Path.Combine(RepoRoot(), @"tests\patcher_gui\fixtures\en_menu.txt");
         }
 
+        /// <summary>The ape.act the released v1.15 patcher deployed when given the
+        /// depth-stress values RuntimeFeaturesTests expects: from before ape.act had
+        /// feature flags.</summary>
+        public static string ReleasedApeAct()
+        {
+            return Path.Combine(RepoRoot(), @"tests\patcher_gui\fixtures\ape-v1.15.act");
+        }
+
         public static string Latin1(byte[] bytes)
         {
             return System.Text.Encoding.GetEncoding(28591).GetString(bytes);
@@ -75,6 +83,20 @@ namespace ApePatcher.Tests
             Directory.CreateDirectory(dir);
             made.Add(dir);
             return dir;
+        }
+
+        /// <summary>Deletes what TempDir made. The runner calls it after every
+        /// case. A folder something still holds open is left behind: that is no
+        /// reason to fail a case.</summary>
+        public static void DeleteTempDirs()
+        {
+            foreach (string dir in made)
+            {
+                try { Directory.Delete(dir, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            made.Clear();
         }
 
         public static string CopyHsieIni()
@@ -106,12 +128,19 @@ namespace ApePatcher.Tests
             public byte[] ApeActTemplate()
             {
                 if (Template != null) return Template;
-                byte[] t = DepthStress.EmbeddedTemplate();
+                byte[] t = ApeAct.EmbeddedTemplate();
                 if (t == null) throw new Exception("The test binary was built without ape.act.");
                 return t;
             }
 
-            public PatchSession Session() { return PatchSession.Open(Dir, Manifest, ApeActTemplate()); }
+            /// <summary>Works on copies, so a game running on this machine is no
+            /// reason to refuse, and must not fail the suite.</summary>
+            public PatchSession Session()
+            {
+                PatchSession session = PatchSession.Open(Dir, Manifest, ApeActTemplate());
+                session.GameRunning = delegate { return false; };
+                return session;
+            }
         }
 
         /// <summary>A game directory holding h.sie's own bytes everywhere APE
