@@ -440,6 +440,7 @@ namespace ApePatcher
                 DepthStress.Read(apeActTemplate, manifest.DepthStressStruct, Current);
 
             Current.MotorZoneFixApplied = Install.Applied(MotorZoneFix.PatchId);
+            Current.NoContactPromptApplied = Install.Applied(Manifest.ContactPromptPatchId);
             Current.CrushApplied = Install.Applied(CrushTime.PatchId);
             foreach (UBoatZon b in Install.UBoats)
             {
@@ -664,7 +665,13 @@ namespace ApePatcher
 
         static bool Wanted(Patch p, PatchState desired)
         {
-            return p.Id == Manifest.HullPatchId ? desired.HullApplied : desired.DieselApplied;
+            switch (p.Id)
+            {
+                case Manifest.HullPatchId: return desired.HullApplied;
+                case Manifest.DieselPatchId: return desired.DieselApplied;
+                case Manifest.ContactPromptPatchId: return desired.NoContactPromptApplied;
+            }
+            throw new PatchException("The manifest's patch " + p.Id + " has no setting.");
         }
 
         byte[] TargetRun(Patch p, Site s, PatchState desired)

@@ -68,12 +68,31 @@ namespace ApePatcher
             if (plan.Touches(CrushTime.PatchId)) r.Groups.Add(Crush(install, plan, desired));
             if (plan.Touches(MotorZoneFix.PatchId)) r.Groups.Add(MotorZone(desired));
             if (plan.Touches(DepthStress.PatchId)) r.Groups.Add(Depth(plan, desired));
+            if (plan.Touches(Manifest.ContactPromptPatchId)) r.Groups.Add(ContactPrompt(desired));
             r.FeatureCount = r.Groups.Count;
 
             if (r.Groups.Count == 0)
                 r.NothingText = "Nothing. Every feature is left exactly as this install "
                     + "already has it.";
             return r;
+        }
+
+        /// <summary>The panel's own description of the option, shared with the
+        /// review so both say the same thing.</summary>
+        public const string ContactPromptText = "The game no longer asks what to do when a warship, "
+            + "merchant, submarine or aircraft is sighted. The boat keeps its current orders, even if "
+            + "you saved another default action. Crew still reports normally.";
+
+        static ReviewGroup ContactPrompt(PatchState d)
+        {
+            ReviewGroup g = new ReviewGroup();
+            g.Title = "No contact prompt";
+            g.Lines.Add(new ReviewLine(d.NoContactPromptApplied
+                ? ContactPromptText
+                : "The game asks again when a unit is sighted, or carries out the default action you "
+                    + "saved for that type of unit.", false));
+            g.Lines.Add(new ReviewLine("Takes effect the next time you start SH3.", false));
+            return g;
         }
 
         /// <summary>The starboard motor zone fix (ticket 33), in what the player

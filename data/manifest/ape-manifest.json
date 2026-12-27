@@ -366,6 +366,33 @@
           "note": "string 4893 is referenced exactly once in the whole game (ticket 10) -- safe to overwrite in place, not relocate"
         }
       ]
+    },
+    {
+      "id": "no-contact-prompt",
+      "name": "No contact prompt",
+      "flagIndex": null,
+      "sites": [
+        {
+          "id": "contact-prompt-skip",
+          "store": "sh3.exe",
+          "encoding": "fixed-rewrite",
+          "va": "0x47DC1B",
+          "offset": 515099,
+          "original": "5f5d5eb0015bc20400e85765060084c074ee8b0db04954008b91d80000008b8a3c080000e8bcd9ffffebd1e8751009008b8cb8a000000085c9741d",
+          "context": [
+            [
+              0,
+              "5f5d5eb0015bc20400e85765060084c074ee8b0db04954008b91d80000008b8a3c080000e8bcd9ffffebd1"
+            ],
+            [
+              48,
+              "8b8cb8a000000085c9741d"
+            ]
+          ],
+          "replacement": "5f5d5eb0015bc20400e85765060084c074ee8b0db04954008b91d80000008b8a3c080000e8bcd9ffffebd1ebd39090908b8cb8a000000085c9741d",
+          "note": "leaves the sighting handler before it reads the saved default action, by the exit 'Maintain current orders' takes: no prompt, and no saved Engage or Dive either"
+        }
+      ]
     }
   ],
   "apeAct": {
@@ -374,7 +401,7 @@
     "structs": [
       {
         "id": "depth-stress",
-        "offset": 38920,
+        "offset": 39432,
         "size": 40,
         "magic": "4150454450544831",
         "version": 2,
