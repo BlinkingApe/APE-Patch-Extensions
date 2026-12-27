@@ -64,6 +64,8 @@ struct Forced {
   bool dud = false;
   int form = -1;  // of the launch fault; -1 = roll it
   bool no_keel_explosion = false;
+  bool end_of_run = false;
+  bool wake_explosion = false;
 };
 
 // Adds the fault of that name; "none" adds nothing. A Launch Fault's name can be
@@ -186,6 +188,20 @@ struct Plan {
   bool no_keel_explosion = false;
 
   bool pistol_off = false;  // the group that both belong to is switched off
+
+  // Exploding at the end of its range, rolled only there. The chance depends on what the
+  // pistol counts as by then. None = it isn't rolled at all.
+  struct EndOfRun {
+    double magnetic_pct, impact_pct;
+    bool forced;  // what the tester chose, if the shot's faults are forced
+  };
+  std::optional<EndOfRun> end_of_run;
+  // The same for exploding in a ship's wake, rolled on entering the first one.
+  struct Wake {
+    double pct;
+    bool forced;
+  };
+  std::optional<Wake> wake;
 };
 
 // `forced` is the tester's choice for this shot, or null to roll.
@@ -202,6 +218,15 @@ std::vector<TraceRow> order_rows(int shot, int salvo, const ShotInputs& in,
 struct Point {
   float x = 0, z = 0;  // metres; z is north
 };
+struct Ship {
+  Point centre;
+  Point ahead;  // a vector of length 1
+  float length_m = 0;
+  const void* id = nullptr;  // the same in every step
+  bool own_boat = false;
+};
+// From a point to the line along the middle of a ship's hull.
+float distance_to_hull_m(Point from, const Ship& ship);
 
 struct TorpedoState {
   float run_m = 0;
@@ -219,7 +244,13 @@ struct TorpedoState {
   std::optional<Pattern> pattern;  // of a FAT or LUT
   Point at;
   std::optional<Point> own_boat;  // the player's; empty = there is none any more
+
+  // Both filled in only when needs_ships() asks for them. The game's zero point moves now
+  // and then, and every position with it.
+  double origin_x_m = 0, origin_z_m = 0;
+  std::vector<Ship> ships;  // at least those within kShipsWithinM of the torpedo
 };
+constexpr float kShipsWithinM = 1000;
 
 // "run 262.6 m, depth 4.0 m, 30.0 kn", for the trace.
 std::string where(const TorpedoState& s);
@@ -267,6 +298,15 @@ struct Snake {
   double until_s = 0;
 };
 
+// A ship's speed isn't known. This works it out from where the ship is, step by step.
+struct ShipTrack {
+  const void* id = nullptr;
+  double x = 0, z = 0;     // when last seen
+  bool measuring = false;  // it has moved since it was first seen
+  double from_x = 0, from_z = 0, from_s = 0;  // the last measurement
+  double speed_ms = 0;
+};
+
 // What a shot's torpedo has done so far.
 struct RunState {
   bool launched = false;
@@ -278,6 +318,11 @@ struct RunState {
   double t_s = 0;
   bool fault_begun = false;  // the launch fault, if it waits for a point in the run
   bool fault_dropped = false;  // the torpedo wasn't fired as ordered, and it can't happen
+  float full_range_m = 0;  // at the launch, before a fault could cut it
+  bool end_of_run = false;  // it has got there
+  bool wake_entered = false;
+  std::vector<ShipTrack> tracks;
+  const char* set_off_by = nullptr;  // the Situational Fault that made it explode
   // Whether the game's own steering, a pattern or homing, may run in this step. Once a
   // fault has taken over it stays off.
   bool game_steers = true;
@@ -291,6 +336,10 @@ struct RunState {
   float steers_to_m = 0;  // its depth: as set, and then as the faults changed it
   SelfCheck check;
 };
+
+// Whether the next step() needs the ships near the torpedo: finding them takes the game's
+// side some work.
+bool needs_ships(const Plan& plan, const RunState& run);
 
 struct StepResult {
   std::vector<Write> writes;
@@ -325,14 +374,6 @@ TraceRow launch_failure_row(int shot, float blocked_s);
 // An order for a torpedo that is still blocked, `left_s` seconds before the block ends.
 // It isn't a shot.
 TraceRow blocked_row(int tube, int left_s);
-
-struct Ship {
-  Point centre;
-  Point ahead;  // a vector of length 1
-  float length_m = 0;
-};
-// From a point to the line along the middle of a ship's hull.
-float distance_to_hull_m(Point from, const Ship& ship);
 
 }  // namespace torpedo_faults
 }  // namespace ape

@@ -58,7 +58,7 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kErraticRun = {
-    LaunchFault::ErraticRun, "erratic_run", &Settings::depth, chance, step, kForms, has_form};
+    LaunchFault::ErraticRun, "erratic_run", &Settings::depth, chance, step, kForms, true, has_form};
 
 }  // namespace torpedo_faults
 }  // namespace ape

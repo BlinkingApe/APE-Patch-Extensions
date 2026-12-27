@@ -64,6 +64,9 @@ struct Moment {
   void explode();
   // A row for the trace: what the fault has just done.
   void did(const char* name, const std::string& detail);
+  // Rolls a Situational Fault, now that the torpedo has got that far, with its row for
+  // the trace. A shot with forced faults isn't rolled: then `forced` is the answer.
+  bool roll(const char* name, double pct, bool forced, const std::string& detail);
 };
 
 struct LaunchFaultRule {
@@ -75,6 +78,9 @@ struct LaunchFaultRule {
   // Every step while the torpedo runs, until it hits something or stops.
   void (*step)(Moment&);
   Forms forms;
+  // It begins at a point on the way, and run.fault_begun says so. Until then the
+  // torpedo has no fault, and one that is gone by then never had it.
+  bool waits = false;
   // Whether this type can show that form; null = every type can show all of them.
   bool (*has_form)(TorpedoType type, int form) = nullptr;
 };
@@ -95,6 +101,8 @@ extern const LaunchFaultRule kStopsEarly;
 // A chance after the player's settings: every chance goes through here with its fault's
 // group, so the rate and the groups hold for all of them.
 double with_settings(double pct, const Settings& settings, std::uint32_t Settings::*group);
+
+constexpr float kMetresPerSecondPerKnot = 0.515f;  // the game's own
 
 // The columns of the PRD's rate tables.
 enum class Column { Early, Late, Homing, T4 };

@@ -4,9 +4,11 @@
 #include <cmath>
 #include <tuple>
 
+#include "mods/torpedo_faults/end_of_run.hpp"
 #include "mods/torpedo_faults/launch_faults/launch_fault.hpp"
 #include "mods/torpedo_faults/magnetic_pistol.hpp"
 #include "mods/torpedo_faults/standing_errors.hpp"
+#include "mods/torpedo_faults/wake.hpp"
 
 namespace ape {
 namespace torpedo_faults {
@@ -205,6 +207,22 @@ void Moment::did(const char* name, const std::string& detail) {
   out.rows.push_back(r);
 }
 
+bool Moment::roll(const char* name, double pct, bool forced, const std::string& detail) {
+  const double rolled = roll_pct(plan.seed, plan.shot, name);
+  const bool happens = plan.forced ? forced : rolled < pct;
+  TraceRow r;
+  r.shot = plan.shot;
+  r.t_s = run.t_s;
+  r.kind = "roll";
+  r.name = name;
+  r.chance_pct = text("%.2f", pct);
+  r.rolled = plan.forced ? "forced" : text("%.2f", rolled);
+  r.happened = happens ? "yes" : "no";
+  r.detail = detail;
+  out.rows.push_back(r);
+  return happens;
+}
+
 bool add_fault_named(const std::string& name, Forced& to) {
   if (name == "none") return true;
   if (name == kDudName) {
@@ -213,6 +231,14 @@ bool add_fault_named(const std::string& name, Forced& to) {
   }
   if (name == kNoKeelName) {
     to.no_keel_explosion = true;
+    return true;
+  }
+  if (name == kEndOfRunName) {
+    to.end_of_run = true;
+    return true;
+  }
+  if (name == kWakeName) {
+    to.wake_explosion = true;
     return true;
   }
   if (to.launch != LaunchFault::None) return false;
@@ -263,6 +289,8 @@ Plan order_shot(const Settings& settings, std::uint32_t seed, int shot,
   order_dud(settings, seed, shot, in, forced, rates, plan);
   plan.pistol_off = !settings.pistol;
   order_magnetic_pistol(settings, in, forced, rates, plan);
+  order_wake(settings, in, forced, rates, plan);
+  order_end_of_run(settings, in, forced, rates, plan);
   plan.forced = forced != nullptr;
   for (const LaunchFaultRule* r : kLaunchFaults) {
     const std::optional<Chance> c = r->chance(in, rates);
@@ -434,6 +462,8 @@ StepResult step(int shot, const Plan& plan, RunState& run, const TorpedoState& n
     }
   }
   follow_pattern(run.check, now);
+  if (!run.check.expected.explodes) step_wake(moment);
+  if (!run.check.expected.explodes) step_end_of_run(moment, dt_s);
   run.last = now;
   run.t_s += dt_s;
   return out;
@@ -470,9 +500,15 @@ std::vector<TraceRow> end_rows(int shot, const Plan& plan, const RunState& run,
     rows.push_back(r);
     r.kind = "result";
   }
-  const LaunchFault launch = run.fault_dropped ? LaunchFault::None : plan.launch;
-  r.name = name_of(launch);
-  if (run.dud) r.name = launch == LaunchFault::None ? kDudName : r.name + "+" + kDudName;
+  // What came about, not what was planned.
+  const LaunchFaultRule* const launch = rule_of(plan.launch);
+  std::vector<std::string> faults;
+  if (launch && !run.fault_dropped && (run.fault_begun || !launch->waits))
+    faults.push_back(launch->name);
+  if (run.dud) faults.push_back(kDudName);
+  if (run.set_off_by) faults.push_back(run.set_off_by);
+  r.name = faults.empty() ? "none" : faults.front();
+  for (std::size_t i = 1; i < faults.size(); ++i) r.name += "+" + faults[i];
   r.detail = (!run.launched       ? "never launched"
               : blast             ? "exploded: " + where(run.last)
               : !ending.by_itself ? "removed by the game: " + where(run.last)

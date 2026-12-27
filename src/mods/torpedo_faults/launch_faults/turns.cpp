@@ -40,9 +40,11 @@ void veers_off(Moment& m) { turn_once(m, kVeersOff.name, 10, 60); }
 }  // namespace
 
 const LaunchFaultRule kTurnsBack = {
-    LaunchFault::TurnsBack, "turns_back", &Settings::course, turns_back_chance, turns_back, {}};
+    LaunchFault::TurnsBack, "turns_back", &Settings::course, turns_back_chance, turns_back, {},
+    true};
 const LaunchFaultRule kVeersOff = {
-    LaunchFault::VeersOff, "veers_off", &Settings::course, veers_off_chance, veers_off, {}};
+    LaunchFault::VeersOff, "veers_off", &Settings::course, veers_off_chance, veers_off, {},
+    true};
 
 }  // namespace torpedo_faults
 }  // namespace ape

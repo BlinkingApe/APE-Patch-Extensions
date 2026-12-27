@@ -57,7 +57,7 @@ void step(Moment& m) {
 }  // namespace
 
 const LaunchFaultRule kProgramFailure = {
-    LaunchFault::ProgramFailure, "program_failure", &Settings::pattern, chance, step, kForms};
+    LaunchFault::ProgramFailure, "program_failure", &Settings::pattern, chance, step, kForms, true};
 
 }  // namespace torpedo_faults
 }  // namespace ape
