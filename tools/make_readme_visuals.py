@@ -10,10 +10,10 @@ import math
 import re
 from pathlib import Path
 
-APE = Path(__file__).resolve().parent.parent
-OUT = APE / "APE README source"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "APE README source"
 RATE, EST = {}, set()
-for line in (APE / "src/mods/torpedo_faults/rates.hpp").read_text(encoding="utf-8").splitlines():
+for line in (ROOT / "src/mods/torpedo_faults/rates.hpp").read_text(encoding="utf-8").splitlines():
     if m := re.match(r"\s*double (\w+) = ([\d.]+);(.*)", line):
         RATE[m[1]] = float(m[2])
         if "est." in m[3]: EST.add(m[1])
@@ -25,8 +25,8 @@ W = 674
 def num(x): return f"{x:g}"
 def t(x, y, s, size=12, anchor="start", fill=INK, weight="normal"):
     return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" text-anchor="{anchor}" fill="{fill}" font-weight="{weight}">{s}</text>'
-def rect(x, y, w, h, fill=NAVY, stroke="none", rx=0, extra=""):
-    return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}" stroke="{stroke}" rx="{rx}" {extra}/>'
+def rect(x, y, w, h, fill=NAVY, stroke="none", rx=0):
+    return f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{fill}" stroke="{stroke}" rx="{rx}"/>'
 def line(x1, y1, x2, y2, stroke=GRID, w=1, dash=""):
     return f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{stroke}" stroke-width="{w}" stroke-dasharray="{dash}"/>'
 def path(pts, stroke=NAVY, w=2.5, dash=""):
@@ -100,7 +100,7 @@ def how_often():
         y += 8
     p.insert(0, line(x0, 38, x0, y - 6, DIM))
     p.append(t(0, y + 8, "Square hit, calm weather, outside the northern winter, normal depth setting, Fault rate 1.0. Mostly estimates.", 11, fill=DIM))
-    p.append(t(0, y + 23, "FAT and LUT: about one more. Magnetic from February 1942: only once it is no longer withdrawn, see below.", 11, fill=DIM))
+    p.append(t(0, y + 23, "FAT and LUT: about one more. Magnetic: only while it is not withdrawn (see below); otherwise it fails like impact.", 11, fill=DIM))
     svg("torpedo-how-often", y + 32, p)
 
 
@@ -116,21 +116,20 @@ def paths():
     def boat(x, y): return f'<ellipse cx="{x}" cy="{y}" rx="15" ry="4.5" fill="{INK}"/>'
     def ship(x, y): return f'<path d="M{x-6},{y-24} L{x+6},{y-24} L{x+6},{y+16} L{x},{y+26} L{x-6},{y+16} Z" fill="{SEA}" stroke="{DIM}"/>'
     circ = [(36, 74), (100, 74)] + [(100 + 30 * math.sin(i * .15), 44 + 30 * math.cos(i * .15)) for i in range(1, 39)]
-    back = [(36, 74), (112, 74)] + [(112 + 24 * math.sin(i * .15), 50 + 24 * math.cos(i * .15)) for i in range(1, 19)]
-    a = 18 * .15; back.append((back[-1][0] - 92 * math.cos(math.pi - a), back[-1][1] + 92 * math.sin(math.pi - a) * .55))
+    back = [(36, 74), (112, 74)] + [(112 + 24 * math.sin(i * .15), 50 + 24 * math.cos(i * .15)) for i in range(1, 23)] + [(34, 38)]
     veer = [(36, 74), (92, 74), (100, 73), (108, 69), (168, 28)]
     snake = [(36, 74)] + [(48 + i * 2, 74 - 10 * math.sin(i / 7)) for i in range(0, 66)]
     fat = [(36, 88), (84, 88)]
     def ladder(s): return [(36, 58), (86, 58)] + [(86 + 9 * math.sin(i * .2), 58 - s * (9 - 9 * math.cos(i * .2))) for i in range(1, 16)] \
         + [(62, 58 - s * 18)] + [(62 - 9 * math.sin(i * .2), 58 - s * (27 - 9 * math.cos(i * .2))) for i in range(1, 16)] + [(118, 58 - s * 36)]
     right, wrong = ladder(1), ladder(-1)
-    home = [(36, 74), (104, 74)] + [(104 + 20 * math.sin(i * .2), 54 + 20 * math.cos(i * .2)) for i in range(1, 15)] + [(60, 42), (40, 62)]
+    home = [(36, 74), (104, 74)] + [(104 + 20 * math.sin(i * .2), 54 + 20 * math.cos(i * .2)) for i in range(1, 18)] + [(76, 42), (58, 51), (46, 60), (39, 67)]
     items = [("Circular run", ["Circles until its range is up,", "95 to 170 m in radius"], circ, None),
              ("Turns back", ["One swing of 120 to 200°, then", "straight on, perhaps at you"], back, None),
              ("Veers off course", ["One turn of 10 to 60°, then", "straight on"], veer, None),
              ("Erratic run: snaking", ["Weaves 5 to 15° to either side;", "may still hit"], snake, None),
              ("FAT and LUT: mirrored pattern", ["Turns to the wrong side.", "Others circle or run straight on"], wrong, right),
-             ("T V and T XI, T IV: homes on you", ["Follows your boat at its own", "depth: dive deep to escape"], home, None)]
+             ("T V, T XI, T IV: homes on you", ["Dive deep to escape. Others", "circle, veer off or miss the depth"], home, None)]
     for i, (title, sub, pts, ghost) in enumerate(items):
         x, y = (i % 3) * (w + gx), 34 + (i // 3) * gy
         cell(p, x, y, w, h, title, sub)
@@ -141,7 +140,7 @@ def paths():
         p += [path(g(pts)), arrow(g(pts)), boat(x + 20, y + base)]
     y = 46 + 2 * gy
     p += [line(0, y - 4, 26, y - 4, DIM, 1.5, "4 4"), t(32, y, "as ordered", 11, fill=DIM), line(104, y - 4, 130, y - 4, NAVY, 2.5), t(136, y, "what it does", 11, fill=DIM),
-          t(W, y, "Not to scale. Either side is equally likely.", 11, "end", DIM)]
+          t(W, y, "Not to scale. Except for the mirrored pattern, either side is equally likely.", 11, "end", DIM)]
     svg("torpedo-paths", y + 8, p)
 
 
@@ -155,7 +154,7 @@ def depths():
     def leap(u):
         if u < .7: return 1.4 + 2.6 * math.cos(u / .7 * 5 * math.pi)     # out of the water twice, then down
         return -1.2 + 13.7 * (1 - math.cos(min(1, (u - .7) / .25) * math.pi)) / 2
-    items = [("Depth error", ["Most torpedoes. Until May 1940: 0 to", "2.7 m too deep; later 1.5 m either way"], lambda u: ease(u, order, 6)),
+    items = [("Depth error", ["Most torpedoes. Until May 1940: 0 to", "2.7 m too deep; later up to 1.5 m off"], lambda u: ease(u, order, 6)),
              ("Runs far too deep", ["Another 1 to 3 m deeper, from", "June 1940. May pass under the ship"], lambda u: ease(u, order, 7.8)),
              ("Surface runner", ["Runs along the surface, 0 to 2 m", "deep. Can still hit"], lambda u: ease(u, order, .6) + .3 * math.sin(u * 30) * (u > .3)),
              ("Surface runner that leaps", ["Jumps out of the water 1 to 3 times,", "then dives to 10 to 15 m"], leap),
@@ -173,12 +172,12 @@ def depths():
         p += [path(pts), arrow(pts)]
     y = 46 + 2 * gy
     p += [line(0, y - 4, 26, y - 4, DIM, 1.5, "4 4"), t(32, y, "depth as set", 11, fill=DIM), line(110, y - 4, 136, y - 4, NAVY, 2.5), t(142, y, "what it does", 11, fill=DIM),
-          t(W, y, "Not to scale; depths exaggerated.", 11, "end", DIM)]
+          t(W, y, "Not to scale. How the leaper ends is our own guess.", 11, "end", DIM)]
     svg("torpedo-depths", y + 8, p)
 
 
-# ---- every fault, by group and period (T I, T II, T III, FAT, LUT)
-def every_fault():
+# ---- the main faults, by group and period (T I, T II, T III, FAT, LUT)
+def main_faults():
     def r(*keys): return [(RATE[k], k in EST) for k in keys] if keys else None
     three = lambda n: [r(f"{n}_{s}") for s in ("early", "middle", "late")]
     groups = [("Course", [("Circular run", three("circular_run")), ("Turns back", three("turns_back")), ("Veers off course", three("veers_off"))]),
@@ -208,12 +207,14 @@ def every_fault():
             y += 20
         y += 4
     p.append(line(0, y, W, y))
-    for i, s in enumerate(("T I, T II, T III, FAT and LUT at Fault rate 1.0, calm weather outside winter. * Estimate, at least in part. – Doesn't happen.",
-              "Two numbers: the lower one is for the T II and T III, the higher for the T I.",
-              f"T II and T III on magnetic explode early in {num(RATE['premature_late_g7e_rough'])} % of cases in rough weather until 31 July 1943.")):
+    for i, s in enumerate(("T I, T II, T III, FAT and LUT at Fault rate 1.0, calm weather outside winter. * Estimate, at least in part. – None.",
+              "Two numbers: the lower one is for the T II and T III, the higher for the T I. Magnetic: only while it is not withdrawn, so from",
+              "1 December 1942 again for the T II and T III, and from 1 August 1943 for the T I.",
+              f"Not shown: T II and T III on magnetic explode early in {num(RATE['premature_late_g7e_rough'])} % of cases in rough weather until 31 July 1943; duds at a",
+              "glancing angle; explosions at the end of the run or set off by another torpedo; the T IV, T V, T VII and T XI.")):
         p.append(t(0, y + 17 + 15 * i, s, 11, fill=DIM))
-    svg("torpedo-every-fault", y + 58, p)
+    svg("torpedo-main-faults", y + 88, p)
 
 
 if __name__ == "__main__":
-    for draw in (paths, depths, every_fault, how_often): draw()
+    for draw in (paths, depths, main_faults, how_often): draw()
