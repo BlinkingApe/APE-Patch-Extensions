@@ -156,20 +156,11 @@
     color: #00437f;
   }
 
-  table.rates {
-    margin: 0 0 13px 0;
-    border-collapse: collapse;
-    color: #333333;
-  }
-  table.rates th,
-  table.rates td {
-    padding: 4px 12px;
-    border: 1px solid #d8dce1;
-    text-align: left;
-  }
-  table.rates th {
-    background: #eef3f9;
-    color: #00437f;
+  .visual {
+    display: block;
+    width: 100%;
+    margin: 20px 0 24px 0;
+    break-inside: avoid;
   }
 
   strong.hl {
@@ -251,13 +242,12 @@
     <img class="shot shot-wide" src="6.png">
     <div class="shot-caption">Torpedo Faults in APE, with its five groups and the Fault rate</div>
 
-    <p><strong class="hl">How often they fail:</strong> this is the share of well-aimed torpedoes that any fault spoils, at the normal Fault rate of 1.0.</p>
-    <table class="rates">
-      <tr><th>T I, T II, T III, FAT, LUT</th><th>Set to impact</th><th>Set to magnetic</th></tr>
-      <tr><td>Up to 31 May 1940</td><td>23 to 26 %</td><td>35 to 39 %</td></tr>
-      <tr><td>1 June 1940 to 31 January 1942</td><td>12 %</td><td>12 % (works as impact)</td></tr>
-      <tr><td>From 1 February 1942</td><td>5 to 6 %</td><td>6 to 8 %, once no longer withdrawn (see below)</td></tr>
-    </table>
+    <img class="visual" src="torpedo-paths.svg" alt="Six ways a torpedo goes astray, seen from above">
+    <img class="visual" src="torpedo-depths.svg" alt="Six ways a torpedo runs at the wrong depth, seen from the side">
+    <img class="visual" src="torpedo-every-fault.svg" alt="Every fault and how often it strikes, in three periods of the war">
+
+    <p style="break-after: avoid"><strong class="hl">How often they fail:</strong> this is the share of well-aimed torpedoes that any fault spoils, at the normal Fault rate of 1.0.</p>
+    <img class="visual" src="torpedo-how-often.svg" alt="How many of 100 well-aimed torpedoes fail, by type, pistol and period">
     <p>A T V or T XI fails in about 10 % of shots, a T VII in 9 % and a T IV in 8 %. A T V or T XI can also explode in a ship's wake. The figures are for a square hit in calm weather, outside the northern winter and at a normal depth setting. Glancing hits, shallow settings and winter in the north make failures more likely. So does rough weather, for instance for a T II or T III set to magnetic until July 1943 (about 11 %). Many torpedoes also run a little deeper than set, which isn't counted here.</p>
     <p><strong class="hl">A shot that doesn't fire</strong> is one of the faults, not a bug, and nothing tells you about it. That torpedo can't be fired for 2 to 5 minutes of game time. Use another tube, and try this one again later.</p>
     <p><strong class="hl">Magnetic pistol withdrawn:</strong> in some periods the navy had banned it. A torpedo set to magnetic then explodes only on contact, and nothing tells you. Switching off the Pistol group lifts the ban.</p>
