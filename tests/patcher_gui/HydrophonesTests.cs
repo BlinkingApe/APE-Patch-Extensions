@@ -311,8 +311,8 @@ namespace ApePatcher.Tests
             const string nsap = "The layer and the waves of the Night Surface Attack Project weaken what you hear.";
             const string waves = "Waves weaken what you hear, at any depth.";
             const string hidden = "No more notepad: too gamey and cheaty, it tells you where the ship is.";
-            const string dive = "You'll hear nothing at periscope depth, dive at least to 20 m.";
-            const string deeper = dive + " Going down to 40 m is even better, to get away from the waves.";
+            const string dive = "You'll hear less at periscope depth, more at 20 m.";
+            const string deeper = "You'll hear less at periscope depth, more at 20 m; with NSAP, higher waves obstruct your hearing, so go down to 40 m in storms.";
             const string kept = "The game's notepad stays, and shows when the wheel is on a ship.";
             foreach (bool has in new bool[] { false, true })
                 foreach (bool keep in new bool[] { false, true })

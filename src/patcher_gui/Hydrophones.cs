@@ -128,8 +128,8 @@ namespace ApePatcher
                 + "The crew now hears slow warships too. (fixed existing bug)");
             Say(g, "360° sounds: you hear ships from every direction, loudest on the ship's actual bearing.");
             Say(g, "With the diesels driving the boat, you hear nothing.");
-            Say(g, "You'll hear nothing at periscope depth, dive at least to 20 m."
-                + (install.HasNsap ? " Going down to 40 m is even better, to get away from the waves." : ""));
+            Say(g, "You'll hear less at periscope depth, more at 20 m"
+                + (install.HasNsap ? "; with NSAP, higher waves obstruct your hearing, so go down to 40 m in storms." : "."));
             Say(g, "GHG is uncompensated ahead and astern (you won't know if the ship is there); KDB and "
                 + "Balkongerät uncompensated astern; KDB can distinguish ships ahead when they are near enough.");
             Say(g, install.HasNsap

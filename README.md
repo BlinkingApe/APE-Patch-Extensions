@@ -30,9 +30,9 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
 - **Real Hydrophones** (`ape.act`), by Guilherme Machado and BlinkingApe — how far the
   player's own boat hears, at the wheel and through the crew. It depends on the boat's
   speed, the ships' speed and number, the waves, and the set: slow down to hear further.
-  With the diesels driving the boat you hear nothing, and nothing at periscope depth: dive
-  at least to 20 m. Where the Night Surface Attack Project (NSAP) is installed, its layer
-  and waves count, and going down to 40 m gets you away from the waves; elsewhere the
+  With the diesels driving the boat you hear nothing. You hear less at periscope depth, more
+  at 20 m. Where the Night Surface Attack Project (NSAP) is installed, its layer and waves
+  count: higher waves obstruct your hearing, so go down to 40 m in storms. Elsewhere the
   game's own waves count. The notepad that shows where ships are is hidden unless you keep
   it. Enemy hydrophones don't change. It is safe to enable and disable, during patrols or
   otherwise. Turn off h.sie's Hydrophone Fix: Real Hydrophones replaces it completely.
