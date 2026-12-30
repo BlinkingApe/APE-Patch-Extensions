@@ -420,7 +420,9 @@ namespace ApePatcher
                     if (!ContextMatches(s, onDisk)) continue;
                     if (!Same(onDisk, s.Original)) foundApeValue = true;
                 }
-                else
+                // The diesel report's text says nothing either way: a translated
+                // install has its own before APE ever ran (ticket 16).
+                else if (s.Store == SiteStore.HsieIni)
                 {
                     string line = StoreFor(s).Line(s.Key);
                     if (line == null) continue;
@@ -463,8 +465,51 @@ namespace ApePatcher
             return string.Equals(raw, Fmt.Sci(value), StringComparison.Ordinal);
         }
 
+        /// <summary>The one en_menu.txt site: the diesel report's text.</summary>
+        Site DieselMessageSite()
+        {
+            foreach (Site s in manifest.Patch(Manifest.DieselPatchId).SitesIn(SiteStore.MenuText)) return s;
+            throw new PatchException("The manifest has no diesel report text.");
+        }
+
+        /// <summary>The text the window opens with: whatever the file holds, unless
+        /// that is h.sie's English warning or nothing, where it is APE's default
+        /// (ticket 16).</summary>
+        void ReadDieselMessage()
+        {
+            Site s = DieselMessageSite();
+            string raw = menuText.Value(s.Key);
+            Current.DieselMessage = string.IsNullOrEmpty(raw) || IsHsieWarning(s)
+                ? s.LiteralValue : DieselReport.FromFile(raw);
+            Current.DieselMessageAsRead = Current.DieselMessage;
+        }
+
+        bool IsHsieWarning(Site s)
+        {
+            return string.Equals(menuText.Line(s.Key), s.OriginalLine, StringComparison.Ordinal);
+        }
+
+        /// <summary>The report's line for a desired state. A text the player left
+        /// alone stays byte for byte, and one of their own stays when the feature is
+        /// taken out: only APE's default gives way to h.sie's warning.</summary>
+        string DieselMessageLine(Site s, PatchState desired)
+        {
+            string have = menuText.Line(s.Key), value = menuText.Value(s.Key);
+            if (!desired.DieselApplied)
+                return value == null || value == s.LiteralValue ? s.OriginalLine : have;
+
+            string text = (desired.DieselMessage ?? "").Trim();
+            if (text.Length == 0) return s.Key + "=" + s.LiteralValue;
+            if (!string.IsNullOrEmpty(value) && !IsHsieWarning(s)
+                && string.Equals(desired.DieselMessage, DieselReport.FromFile(value), StringComparison.Ordinal))
+                return have;
+            return s.Key + "=" + DieselReport.ToFile(text);
+        }
+
         void ReadBack()
         {
+            ReadDieselMessage();
+
             // Each runtime feature reads back from the deployed ape.act when there is
             // one, else from the template's defaults (ADR-0006). A struct whose
             // marker doesn't check out is never read.
@@ -745,6 +790,7 @@ namespace ApePatcher
 
         string TargetLine(Patch p, Site s, PatchState desired)
         {
+            if (s.Store == SiteStore.MenuText) return DieselMessageLine(s, desired);
             if (!Wanted(p, desired)) return s.OriginalLine;
             return s.Key + "=" + IniValueFor(s, desired);
         }
@@ -846,6 +892,11 @@ namespace ApePatcher
             {
                 report.Message = "APE refused to write: the damage band needs a low end above 0 "
                     + "and below the high end, which must itself be below 1.";
+                return report;
+            }
+            if (desired.DieselApplied && desired.DieselMessageProblem != null)
+            {
+                report.Message = "APE refused to write: " + desired.DieselMessageProblem;
                 return report;
             }
             if (desired.CrushApplied && !desired.CrushTimeValid)
@@ -1239,6 +1290,7 @@ namespace ApePatcher
                                 + " is not in this " + fileName + "."
                                 + Environment.NewLine
                                 + "Nothing was written, in any file.";
+                        if (s.Store == SiteStore.MenuText) continue;   // the player's own text (ticket 16)
                         if (IniLineIsRecognised(s, have)) continue;
                         if (allowForeignWrite) continue;
                         foreignWrite = true;

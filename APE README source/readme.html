@@ -232,6 +232,8 @@
 
     <p>Set the values to your preference &mdash; the effects of your choices are explained in the field "What will change". When you are done, click "Apply changes" in the bottom-right corner.</p>
 
+    <p><strong class="hl">Diesel damage in your language:</strong> type the message you want to see when a diesel is damaged under &ldquo;Message in the game&rdquo;, in any language your Windows is set up for (its language for non-Unicode programs). APE keeps a message that is already in your <code>en_menu.txt</code>. Leave the field empty for APE's own. If you reinstall or update OAE, type it again.</p>
+
     <h1 class="section">Depth Stress</h1>
     <p>Optional. Below 100 m (tier 1) a U-boat's electric engine room takes on water (0.25 % per game-minute by default, 0.4 % in tier 2) and hull damage is multiplied; below the tier-2 depth (default 150 m) both get worse. The crew pumps the water out, and a fresh crew keeps up. Every depth, rate and multiplier can be set in APE. APE installs its own <code>ape.act</code> module for this; unchecking Depth Stress removes it.</p>
     <p class="callout">Disable &lsquo;Silent Running Fix&rsquo; from hsie/Stiebler Options!</p>
@@ -300,13 +302,14 @@
     <p>Optional, and separate from Depth Stress. It rewrites every playable U-boat's crush speed from one setting (default 5 seconds). The time is nominal: it is the rough time a full-hull boat lasts below crush depth.</p>
 
     <h1 class="section">Uninstall</h1>
-    <p>Simply uncheck the boxes in APE &mdash; all changes will revert back to hsie defaults.</p>
+    <p>Simply uncheck the boxes in APE &mdash; all changes will revert back to hsie defaults. Only a diesel message of your own stays.</p>
 
     <h1 class="section">Special Thanks</h1>
     <p><strong class="hl">Stoss (M. Hamacher on YouTube)</strong> shaped depth stress more than anyone else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks! And then again, for Real Hydrophones - what a champ!</p>
     <p><strong class="hl">WonteR</strong> had the original idea for Torpedo Faults and set out its scope.</p>
     <p><strong class="hl">Guilherme Machado</strong> made <em>Uboot Hydrophones</em>. The idea of Real Hydrophones and several of its figures and formulas come from that mod.</p>
     <p><strong class="hl">h.sie and Stiebler</strong> wrote the patches that APE builds on. <strong class="hl">Rik007</strong> made the <em>Night Surface Attack Project</em>, whose layer and waves Real Hydrophones uses where it is installed.</p>
+    <p><strong class="hl">Toyota</strong> suggested the diesel message in your own language.</p>
     <p>Sources for Torpedo Faults: R&ouml;ssler, <em>Die Torpedos der deutschen U-Boote</em>, and Wright, <em>Wolves Without Teeth</em>.</p>
 
     <h1 class="section">Contact</h1>
@@ -335,9 +338,10 @@
           <li><strong>Depth Stress</strong>: lower default leakage, 0.25 % per game-minute (was 0.35 %) and 0.4 % in tier 2 (was 0.6 %); settings you have already applied are kept</li>
         </ul>
       </li>
-      <li>v1.17 &mdash; new feature:
+      <li>v1.17 &mdash; new features:
         <ul>
           <li><strong>Real Hydrophones</strong>: slow down to hear further; how far you hear depends on your speed, the ships, the waves and your set. Off until you tick it; settings from v1.16 are kept</li>
+          <li><strong>Diesel damage</strong>: type the message in your own language; APE no longer overwrites yours. Suggested by Toyota</li>
         </ul>
       </li>
     </ul>

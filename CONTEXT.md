@@ -44,6 +44,10 @@ _Avoid_: "electrical engine damage" (damage is stock's, from hits); "electric-en
 The chief engineer's message "Water in the motor room, sir! Pump it out or stop the motors!", spoken once when the electric engine room's water reaches 5 points below the player's flooding threshold (15 % by default) while the machine telegraph is not at stop. APE borrows stock's own flooding report for it and puts the original text back. Off when motor damage is 0. See ticket 35.
 _Avoid_: "alarm" (stock's "We have flooding, sir!" is the report it borrows)
 
+**diesel report**:
+The one line the crew says after a diesel has taken damage. The player may write it in their own language; whatever text the install already has counts as theirs, and stays when diesel damage is taken out. APE's default is "Diesel trouble, Kaleun - normal wear and tear." Shown to players as "Message in the game".
+_Avoid_: "warning" (that is h.sie's original text, "If we don't cut power now, we're risking a breakdown!", which speaks before the damage)
+
 **Torpedo Fault**:
 Any way a fired torpedo departs from its orders. A miss from bad aim is not one. The feature that adds them is shown to players as "Torpedo faults". See `.scratch/torpedo-faults/PRD.md`.
 _Avoid_: "dud" for faults in general, although the game's "Dud torpedoes" option uses it that way

@@ -64,7 +64,7 @@ namespace ApePatcher
             }
 
             if (plan.Touches(Manifest.HullPatchId)) r.Groups.Add(Hull(desired));
-            if (plan.Touches(Manifest.DieselPatchId)) r.Groups.Add(Diesel(desired));
+            if (plan.Touches(Manifest.DieselPatchId)) r.Groups.Add(Diesel(plan, desired));
             if (plan.Touches(CrushTime.PatchId)) r.Groups.Add(Crush(install, plan, desired));
             if (plan.Touches(MotorZoneFix.PatchId)) r.Groups.Add(MotorZone(desired));
             if (plan.Touches(DepthStress.PatchId)) r.Groups.Add(Depth(plan, desired));
@@ -345,7 +345,7 @@ namespace ApePatcher
             return g;
         }
 
-        static ReviewGroup Diesel(PatchState d)
+        static ReviewGroup Diesel(WritePlan plan, PatchState d)
         {
             ReviewGroup g = new ReviewGroup();
             g.Title = "Diesel damage";
@@ -378,6 +378,14 @@ namespace ApePatcher
 
             g.Lines.Add(new ReviewLine("Diesels below one tenth telegraph count as idle and "
                 + "take no wear.", false));
+
+            foreach (PlannedWrite w in plan.Writes)
+                if (w.Site.Store == SiteStore.MenuText)
+                {
+                    string text = d.DieselMessage.Trim();
+                    g.Lines.Add(new ReviewLine("The crew reports: \u201c"
+                        + (text.Length == 0 ? w.Site.LiteralValue : text) + "\u201d", false));
+                }
 
             if (d.UnderFloat32Epsilon)
                 g.Lines.Add(new ReviewLine("That rate is finer than the game could otherwise "

@@ -38,6 +38,8 @@ PatchState    the desired-state model -- the features' fields and every
 Review        "what will change", in game terms. Never names a file, an
               address or a ValN key -- except the crush-time patch, which
               names each .zon it writes.
+DieselReport  the message shown after diesel damage, which is the player's to write:
+              its alphabet, its limits, and what is wrong with one.
 ZonFile       the crush-time patch's store: finds the playable U-boat .zon
               files, parses Hit_Points/CrashSpeed by key, and judges each as
               stock, APE's, changed by another mod, or unreadable. Keeps a

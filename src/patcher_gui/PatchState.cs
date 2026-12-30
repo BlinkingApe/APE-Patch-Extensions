@@ -65,6 +65,22 @@ namespace ApePatcher
         public double BandLo = 0.15;   // fraction of one engine, per event
         public double BandHi = 0.55;
 
+        // The diesel report (gui-patcher ticket 16): the player's own text, or empty
+        // for APE's default. DieselMessageAsRead is what the window opened with. A text
+        // the player hasn't touched is never refused: the game already has it.
+        public string DieselMessage = "";
+        public string DieselMessageAsRead = "";
+
+        /// <summary>What is wrong with the message, or null.</summary>
+        public string DieselMessageProblem
+        {
+            get
+            {
+                return string.Equals(DieselMessage, DieselMessageAsRead, StringComparison.Ordinal)
+                    ? null : DieselReport.Problem(DieselMessage);
+            }
+        }
+
         // Crush time (depth-pressure-stress ticket 16): nominal whole seconds a U-boat
         // at full hull survives below crush depth. One value for every class. Stock's
         // crush damage is a hull-scaled ramp (ADR-0011), so real survival runs from
@@ -251,6 +267,6 @@ namespace ApePatcher
             }
         }
 
-        public bool DieselValid { get { return BandValid && RateValid; } }
+        public bool DieselValid { get { return BandValid && RateValid && DieselMessageProblem == null; } }
     }
 }

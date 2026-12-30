@@ -36,6 +36,7 @@ namespace ApePatcher.Ui
         CheckBox dieselOn;
         Label dieselTitle, dieselState, dieselState2, dieselNote;
         NumericUpDown rate, bandLo, bandHi;
+        TextBox dieselMessage;
         Label rateUnitLabel;
         FlowLayoutPanel statsBox;
         Panel dieselFields;
@@ -256,6 +257,16 @@ namespace ApePatcher.Ui
                 Widgets.Label("to", Look.Base, Look.Dim),
                 bandHi,
                 Widgets.Label("of one engine per event", Look.Base, Look.Dim) }));
+            // The diesel report (gui-patcher ticket 16). No MaxLength: a longer text
+            // already in the file has to show whole.
+            dieselMessage = new TextBox();
+            dieselMessage.Width = inner - 30;
+            dieselMessage.TextChanged += delegate { if (!binding) { desired.DieselMessage = dieselMessage.Text; Sync(); } };
+            stack.Controls.Add(Fields(new Control[] {
+                Widgets.Label("Message in the game (leave empty for APE's own)", Look.Base, Look.Dim) }));
+            Control messageRow = Fields(new Control[] { dieselMessage });
+            dieselMessage.Margin = new Padding(0);
+            stack.Controls.Add(messageRow);
             dieselFields.Controls.Add(stack);
             column.Controls.Add(dieselFields);
 
@@ -610,7 +621,7 @@ namespace ApePatcher.Ui
         {
             // Top to bottom through the left column, ending on Apply.
             List<Control> order = new List<Control>(new Control[] { hullOn, hullMin, hullMax,
-                dieselOn, rate, bandLo, bandHi, crushOn, crushTime, depthOn });
+                dieselOn, rate, bandLo, bandHi, dieselMessage, crushOn, crushTime, depthOn });
             foreach (DepthField f in depthInputs) order.Add(f.Box);
             order.Add(torpedoOn);
             order.AddRange(torpedoGroups);
@@ -666,7 +677,9 @@ namespace ApePatcher.Ui
                 dieselTitle.ForeColor = dieselAvailable ? SystemColors.ControlText : Look.Dim;
 
                 bool fieldsLive = dieselAvailable && desired.DieselApplied;
-                rate.Enabled = bandLo.Enabled = bandHi.Enabled = fieldsLive;
+                rate.Enabled = bandLo.Enabled = bandHi.Enabled = dieselMessage.Enabled = fieldsLive;
+                // Only when it differs: setting it moves the cursor.
+                if (dieselMessage.Text != desired.DieselMessage) dieselMessage.Text = desired.DieselMessage;
                 rate.Value = Clamp((decimal)desired.Rate, rate);
                 bandLo.Value = Clamp((decimal)desired.BandLo, bandLo);
                 bandHi.Value = Clamp((decimal)desired.BandHi, bandHi);
@@ -707,6 +720,7 @@ namespace ApePatcher.Ui
                         !desired.BandValid ? "The band needs a low end above 0 and below the high end."
                         : !desired.RateValid ? "The rate must be above 0 and at or below "
                               + Fmt.Int((int)PatchState.RateCeiling) + "."
+                        : desired.DieselMessageProblem != null ? desired.DieselMessageProblem
                         : desired.UnderFloat32Epsilon
                             ? "That rate is finer than the game could otherwise resolve. It works "
                               + "only because APE replaces h.sie's probability helper."

@@ -61,6 +61,11 @@ default in OAE and GWX. If the patcher shows it as unavailable, turn the
 switch on in `HsieOptionsSelector`, then reopen APE. APE reads h.sie's
 switches but never changes them on disk.
 
+The message shown when a diesel is damaged can be typed in the patcher, in any
+language Windows is set up for (its language for non-Unicode programs). APE keeps a
+message that is already in `en_menu.txt`, also when diesel damage is unchecked, unless it
+is APE's own or h.sie's English one.
+
 ## Download
 
 Pre-built patcher binaries are published under this repo's
@@ -118,6 +123,8 @@ else, generously giving his time to correcting my misconceptions. This module wo
 **WonteR** had the original idea for Torpedo Faults and set out its scope.
 
 **Guilherme Machado** made *Uboot Hydrophones*. The idea of Real Hydrophones and several of its figures and formulas come from that mod.
+
+**Toyota** suggested the diesel message in your own language.
 
 ## Attribution
 

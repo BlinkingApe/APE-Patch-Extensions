@@ -101,6 +101,10 @@ Skills: `/grilling` and `/domain-modeling` for design-decision tickets;
   own spare padding rather than a new trampoline region. Manifest regenerated,
   tested, builds clean. Live in-play confirmation not done this session.
 
+- [Diesel damage message: the player's own text](issues/16-diesel-message-in-the-players-language.md) —
+  built for v1.17. A "Message in the game" field; a text already in `en_menu.txt`
+  shows there and is no longer refused or overwritten.
+
 ## Not yet specified
 
 - What v1.2 (or later) picks up from whatever doesn't make v1.1 — not
