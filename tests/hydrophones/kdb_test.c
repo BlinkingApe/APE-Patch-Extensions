@@ -24,7 +24,7 @@ static int crew(enum set s, float distance, float bearing, float height) {
 }
 
 static void never_worse(void) {
-    static const float km[] = {0, 0.03f, 0.1f, 0.5f, 1, 2, 2.4f, 2.6f, 2.99f, 3.01f, 4, 4.99f, 5.01f, 7, 9, 12, 15, 19, 19.9f, 23, 25, 35};
+    static const float km[] = {0, 0.03f, 0.1f, 0.5f, 1, 2, 2.4f, 2.6f, 2.99f, 3.01f, 4, 4.99f, 5.01f, 6, 6.99f, 7.01f, 9, 12, 15, 19, 19.9f, 23, 25, 35};
     static const float knots[] = {0, 3, 5, 9}, water[] = {0, 0.7f, 3}; static const struct target ships[] = {{MERCHANT, 3, 0}, {MERCHANT, 10, 0}, {WARSHIP, 8, 0}, {WARSHIP, 25, 0}, {MERCHANT, 8, 1}, {NO_SHIP, 0, 0}};
     for (int own = 0; own < 4; own++) for (int w = 0; w < 3; w++) for (int blocked = 0; blocked < 2; blocked++) for (int k = 0; k < 6; k++) {
         struct listening g = {SET_GHG, knots[own], blocked, water[w], 0}, d = {SET_KDB, knots[own], blocked, water[w], 0};
@@ -34,7 +34,7 @@ static void never_worse(void) {
             float ghg = wheel_loudness(&g, b, &x), kdb = wheel_loudness(&d, b, &y);
             if (kdb < ghg) { CHECK(kdb >= ghg); return; }
             // beyond every improvement the two are the same, wherever the wheel points
-            if (km[i] > 5 && h <= 45) for (float turn = 0; turn < 360; turn += 45) if (wheel_loudness(&g, b + turn, &x) != wheel_loudness(&d, b + turn, &y)) { CHECK(!"the same"); return; }
+            if (km[i] > 7 && h <= 45) for (float turn = 0; turn < 360; turn += 45) if (wheel_loudness(&g, b + turn, &x) != wheel_loudness(&d, b + turn, &y)) { CHECK(!"the same"); return; }
             // out of range, or blocked: silent, also ahead and overhead
             if (blocked || km[i] * 1000 >= hearing_range(&g, ships + k)) if (kdb != 0) { CHECK(kdb == 0); return; }
         }
@@ -53,12 +53,12 @@ static float width(enum set s, float distance) {
 static void sharper(void) {
     float near = WIDTH_GHG < 3 ? WIDTH_GHG : 3;
     NEAR(width(SET_KDB, 500), near, 0.02);
-    NEAR(width(SET_KDB, 2990), near, 0.02);
-    NEAR(width(SET_KDB, 3010), near + (WIDTH_GHG - near) * 0.005, 0.02);
-    NEAR(width(SET_KDB, 3500), near + (WIDTH_GHG - near) * 0.25, 0.02);
-    NEAR(width(SET_KDB, 4000), near + (WIDTH_GHG - near) * 0.5, 0.02);
-    NEAR(width(SET_KDB, 4990), WIDTH_GHG - (WIDTH_GHG - near) * 0.005, 0.02);
-    NEAR(width(SET_KDB, 5010), WIDTH_GHG, 0.02);
+    NEAR(width(SET_KDB, 4990), near, 0.02);
+    NEAR(width(SET_KDB, 5010), near + (WIDTH_GHG - near) * 0.005, 0.02);
+    NEAR(width(SET_KDB, 5500), near + (WIDTH_GHG - near) * 0.25, 0.02);
+    NEAR(width(SET_KDB, 6000), near + (WIDTH_GHG - near) * 0.5, 0.02);
+    NEAR(width(SET_KDB, 6990), WIDTH_GHG - (WIDTH_GHG - near) * 0.005, 0.02);
+    NEAR(width(SET_KDB, 7010), WIDTH_GHG, 0.02);
     NEAR(width(SET_GHG, 500), WIDTH_GHG, 0.02);
     for (float m = 200; m < 12000; m += 200) CHECK(width(SET_KDB, m) <= width(SET_GHG, m) + 0.005);
     // kilometres, not a share of the range: the same at 5 knots own speed, for a slow ship and in rough water

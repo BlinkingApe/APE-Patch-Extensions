@@ -13,8 +13,8 @@
 
 // The KDB is the GHG, and better in these three points. Distances, not shares of the range. Nothing here may make it worse.
 #define KDB_WIDTH 3.0f          // a sharper maximum ...
-#define KDB_SHARP_M 3000.0f     // ... up to here ...
-#define KDB_AS_GHG_M 5000.0f    // ... and the GHG's from here on
+#define KDB_SHARP_M 5000.0f     // ... up to here ...
+#define KDB_AS_GHG_M 7000.0f    // ... and the GHG's from here on
 #define KDB_AHEAD_M 3000.0f     // a ship nearer than this is heard in the deaf sector at the bow
 #define KDB_AHEAD_FADE_M 500.0f // at the wheel it comes in over the last part of that
 #define KDB_OVERHEAD_DEG 45.0f  // a ship higher above the horizontal is heard in either deaf sector; at the wheel it comes in over EDGE_DEG
