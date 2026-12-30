@@ -69,6 +69,7 @@ namespace ApePatcher
             if (plan.Touches(MotorZoneFix.PatchId)) r.Groups.Add(MotorZone(desired));
             if (plan.Touches(DepthStress.PatchId)) r.Groups.Add(Depth(plan, desired));
             if (plan.Touches(TorpedoFaults.PatchId)) r.Groups.Add(Torpedoes(plan, desired));
+            if (plan.Touches(Hydrophones.PatchId)) r.Groups.Add(Hydrophones.Review(install, plan, desired));
             if (plan.Touches(Manifest.ContactPromptPatchId)) r.Groups.Add(ContactPrompt(desired));
             r.FeatureCount = r.Groups.Count;
 

@@ -101,6 +101,13 @@
     padding-bottom: 4px;
     border-bottom: 1.5px solid #d8dce1;
   }
+  p.byline {
+    margin: -4px 0 10px 0;
+    font-style: italic;
+    font-size: 10.5pt;
+    color: #5c6570;
+    break-after: avoid;
+  }
   h1.section:first-child {
     margin-top: 0;
   }
@@ -184,7 +191,7 @@
   <div class="titlepage">
     <img class="mascot" src="blinkingape.png">
     <div class="brand"><span class="ape">APE</span> <span class="rest">Patch Extensions</span></div>
-    <div class="version">v1.16</div>
+    <div class="version">v1.17</div>
   </div>
 
   <!-- running header used on all content pages -->
@@ -199,10 +206,10 @@
   <div class="content">
 
     <h1 class="section">Intro</h1>
-    <p>APE allows changing some of the hardcoded HSIE patches that I and others have found ahistorical (U-Tanker Mod and Diesel Damages Fix), and adds two features of its own, Depth Stress and Torpedo Faults. It can also remove the game's &ldquo;MERCHANT SPOTTED!&rdquo; prompt. More features may follow in future versions.</p>
+    <p>APE allows changing some of the hardcoded HSIE patches that I and others have found ahistorical (U-Tanker Mod and Diesel Damages Fix), and adds three features of its own, Depth Stress, Torpedo Faults and Real Hydrophones. It can also remove the game's &ldquo;MERCHANT SPOTTED!&rdquo; prompt. More features may follow in future versions.</p>
 
     <h1 class="section">Compatibility</h1>
-    <p>Tested in OAE and GWX-KC, should work for anything so long as hsie is installed. Torpedo Faults: tested in OAE and GWX-KC 2.5 - may work in other installs.</p>
+    <p>Tested in OAE and GWX-KC, should work for anything so long as hsie is installed. Torpedo Faults and Real Hydrophones: tested in OAE and GWX-KC 2.5 - may work in other installs.</p>
 
     <img class="shot shot-wide" src="2.png">
     <div class="shot-caption">If you're seeing "Install refused", you should install hsie</div>
@@ -235,6 +242,7 @@
     <p><strong class="hl">Starboard motor in the bow quarters:</strong> GWX-based installs, such as OAE and GWX-KC, put the starboard electric motor in the bow quarters in their damage model. When it is damaged, the damage screen shows the bow quarters damaged instead of the electric engine room, and only a repair team sent to the bow quarters repairs it. APE's optional <strong class="hl">Starboard motor zone fix</strong> puts the motor back in the electric engine room; it takes effect the next time you start SH3. Without it, send your repair team to the bow quarters.</p>
 
     <h1 class="section">Torpedo Faults</h1>
+    <p class="byline">by WonteR and BlinkingApe</p>
     <p>Optional. Your torpedoes go wrong in the ways the real ones did: they circle, run too deep or along the surface, explode too early, hit without exploding, or never leave the tube. What can go wrong, and how often, depends on the torpedo type and the date, and sometimes on the weather. Early in the war they fail often, from June 1940 less, and from February 1942 rarely. This replaces the torpedo failures of the game and of h.sie.</p>
     <p class="callout">Turn on &lsquo;Dud torpedoes&rsquo; in the game's realism options! With it off, no torpedo fails.</p>
     <p>In APE you can switch off each of five groups (Course, Depth, Pistol, Pattern, Propulsion and launch) and make all faults rarer or more common with <strong class="hl">Fault rate</strong>. Changes take effect the next time you start SH3. No message in the game names a fault: you have to work out what went wrong, as the crew did.</p>
@@ -262,6 +270,29 @@
     <p><strong class="hl">Where it works:</strong> Tested in OAE and GWX-KC 2.5 - may work in other installs.</p>
     <p><strong class="hl">The numbers:</strong> the sources are R&ouml;ssler's <em>Die Torpedos der deutschen U-Boote</em>, Wright's <em>Wolves Without Teeth</em> and the BdU war diary. They seldom give a rate for a single fault, so most chances are estimates.</p>
 
+    <h1 class="section">Real Hydrophones</h1>
+    <p class="byline">by Guilherme Machado and BlinkingApe</p>
+    <p>Optional, off by default. How far your boat hears now depends on what you do and on what is out there, both when you turn the wheel yourself and when the crew listens. It changes your own boat only: enemy hydrophones work as before.</p>
+    <p class="callout">Slow down to hear further!</p>
+    <ul class="changelog">
+      <li><strong>Your speed:</strong> the slower you go, the further you hear.</li>
+      <li><strong>The ships:</strong> fast ships are heard further away than slow ones, and ships close together further than a single one. The crew now hears slow warships too. (fixed existing bug)</li>
+      <li><strong>360&deg; sounds:</strong> real hydrophones played ship sounds from every direction, loudest on the ship's actual bearing, and the operator required skill to determine the correct bearing.</li>
+      <li><strong>Diesels:</strong> while they drive the boat, you hear nothing.</li>
+      <li><strong>Depth dependence:</strong> you'll hear nothing at periscope depth, dive at least to 20 m. With NSAP, going down to 40 m is even better, to get away from the waves.</li>
+      <li><strong>Device limitations:</strong> GHG is uncompensated ahead and astern (you won't know if the ship is there); KDB and Balkonger&auml;t uncompensated astern; KDB can distinguish ships ahead when they are near enough.</li>
+      <li><strong>Torpedoes</strong> fall silent when their motor stops.</li>
+      <li><strong>The wheel</strong> turns equally fast with every set.</li>
+    </ul>
+
+    <img class="shot shot-wide" src="7.png">
+    <div class="shot-caption">Real Hydrophones in APE, here in OAE with h.sie's Hydrophone Fix still on</div>
+
+    <p><strong class="hl">Waves and layer:</strong> with the Night Surface Attack Project (NSAP) in your game, as in OAE, its thermal layer and its waves weaken what you hear. The layer usually lies deeper than you go to listen. Without NSAP, as in GWX-KC 2.5, the game's own waves weaken it, at any depth, and there is no layer.</p>
+    <p><strong class="hl">Turn off h.sie's Hydrophone Fix:</strong> Real Hydrophones replaces it completely, and without the annoying 10 second delay before hydrophones work.</p>
+    <p><strong class="hl">No more notepad:</strong> too gamey and cheaty, it tells you where the ship is, and always appears when the ship is 7.5 km away, which is exploitable. Tick <strong class="hl">Keep the game's notepad</strong> if you want it back.</p>
+    <p><strong class="hl">Safe to enable and disable:</strong> during patrols or otherwise.</p>
+
     <h1 class="section">No Contact Prompt</h1>
     <p>Optional, off by default. The game no longer stops with &ldquo;MERCHANT SPOTTED!&rdquo; and the like to ask what to do when a warship, merchant, submarine or aircraft is sighted. The boat keeps its current orders, even if you had saved another default action such as Engage or Dive. The crew still reports as before.</p>
 
@@ -272,7 +303,10 @@
     <p>Simply uncheck the boxes in APE &mdash; all changes will revert back to hsie defaults.</p>
 
     <h1 class="section">Special Thanks</h1>
-    <p><strong class="hl">Stoss (M. Hamacher on YouTube)</strong> shaped depth stress more than anyone else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks!</p>
+    <p><strong class="hl">Stoss (M. Hamacher on YouTube)</strong> shaped depth stress more than anyone else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks! And then again, for Real Hydrophones - what a champ!</p>
+    <p><strong class="hl">WonteR</strong> had the original idea for Torpedo Faults and set out its scope.</p>
+    <p><strong class="hl">Guilherme Machado</strong> made <em>Uboot Hydrophones</em>. The idea of Real Hydrophones and several of its figures and formulas come from that mod.</p>
+    <p><strong class="hl">h.sie and Stiebler</strong> wrote the patches that APE builds on. <strong class="hl">Rik007</strong> made the <em>Night Surface Attack Project</em>, whose layer and waves Real Hydrophones uses where it is installed.</p>
     <p>Sources for Torpedo Faults: R&ouml;ssler, <em>Die Torpedos der deutschen U-Boote</em>, and Wright, <em>Wolves Without Teeth</em>.</p>
 
     <h1 class="section">Contact</h1>
@@ -299,6 +333,11 @@
           <li><strong>Torpedo Faults</strong>: your torpedoes fail in historical ways, by type and date, in place of the game's and h.sie's failures; five groups and one fault rate to choose from</li>
           <li><strong>No contact prompt</strong>: optional; the game no longer stops with &ldquo;MERCHANT SPOTTED!&rdquo; and the like, and the boat keeps its current orders</li>
           <li><strong>Depth Stress</strong>: lower default leakage, 0.25 % per game-minute (was 0.35 %) and 0.4 % in tier 2 (was 0.6 %); settings you have already applied are kept</li>
+        </ul>
+      </li>
+      <li>v1.17 &mdash; new feature:
+        <ul>
+          <li><strong>Real Hydrophones</strong>: slow down to hear further; how far you hear depends on your speed, the ships, the waves and your set. Off until you tick it; settings from v1.16 are kept</li>
         </ul>
       </li>
     </ul>

@@ -1,20 +1,21 @@
 // ape.act entry point: the loader (PRD Modules).
 //
-// DllMain copies the marked structs (the feature flags and the depth-stress
-// constants) out of ape.act's own .data and checks their markers and versions
-// (ADR-0006), a plain memory compare. It then starts one background thread and
+// DllMain copies the marked structs (the feature flags, the depth-stress
+// constants and real hydrophones' settings) out of ape.act's own .data and checks
+// their markers and versions (ADR-0006), a plain memory compare. It then starts one background thread and
 // returns. Nothing else happens under the loader lock: no file I/O, no
 // scanning, no game memory, no hooks.
 //
-// The thread opens the log and starts each feature whose flag is on:
-//   - torpedo faults on a second thread, torpedo_faults::run(). It is the one
-//     feature that hooks game functions (ADR-0001's exception);
+// The thread opens the log and starts each feature that is on:
+//   - real hydrophones first: hydrophones::start() turns one call of the game and
+//     returns. The other hooks go in at the first mission, on the game's thread;
+//   - torpedo faults on a second thread, torpedo_faults::run(). These two are the
+//     features that hook the game (ADR-0001's exceptions);
 //   - depth stress on this one. On a matching marker it logs the constants,
 //     resolves the game-memory anchors and runs the poll loop at about 10 Hz:
 //     read a sample, step, write. On a mismatch it logs the reason and returns
 //     without ever entering the loop (fail inert).
-// A feature that refuses to start only ends its own thread's work, so the
-// other one runs on.
+// A feature that refuses to start only ends its own work, so the others run on.
 
 #include <windows.h>
 
@@ -25,6 +26,8 @@
 #include "ape_act/feature_flags.hpp"
 #include "ape_act/game_memory.hpp"
 #include "ape_act/game_root.hpp"
+#include "ape_act/hydrophones.hpp"
+#include "ape_act/hydrophones_settings.hpp"
 #include "ape_act/torpedo_faults.hpp"
 #include "core/log.hpp"
 #include "mods/depth_stress/constants.hpp"
@@ -48,6 +51,7 @@ std::atomic<bool> g_stop{false};
 // Set once in DllMain, before the thread exists, and only read after.
 ape::FeatureFlags g_features{};
 const char* g_features_rejected = "not loaded";
+ape::hydrophones::Settings g_hydrophones{};
 ds::Constants g_loaded{};
 ds::Verdict g_verdict{false, "not loaded"};
 
@@ -349,13 +353,16 @@ DWORD WINAPI features_thread(LPVOID module) {
                          GET_MODULE_HANDLE_EX_FLAG_PIN,
                      reinterpret_cast<LPCWSTR>(module), &pinned);
 
-  // Never deleted: the features share it, and either may outlive the other.
+  // Never deleted: the features share it, and any may outlive the others.
   ape::Logger& log = *new ape::Logger(ape::game_root() + "\\ape_act.log");
   if (g_features_rejected) {
     log.logf("[features] flags rejected (%s): no feature started",
              g_features_rejected);
     return 0;
   }
+
+  // Before torpedo faults, whose thread changes the game's code as well.
+  ape::hydrophones::start(log, g_hydrophones);
 
   if (g_features.torpedo_faults) {
     const HANDLE thread =
@@ -380,6 +387,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
     case DLL_PROCESS_ATTACH: {
       g_features = ape::read_deployed_feature_flags();
       g_features_rejected = ape::rejected(g_features);
+      g_hydrophones = ape::hydrophones::read_deployed_settings();
       g_loaded = ds::read_deployed_constants();
       g_verdict = ds::verify(g_loaded);
       const HANDLE thread =

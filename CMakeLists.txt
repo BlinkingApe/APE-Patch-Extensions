@@ -15,6 +15,8 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 
 # --- Static C/C++ runtime (/MT, /MTd) --------------------------------------
 # ape.act is loaded into sh3.exe on players' machines, so it must not depend on
@@ -28,8 +30,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # --- Vendored dependencies ------------------------------------------------
 # MinHook was dropped in the architecture pivot: APE runs alongside the game
-# (ADR-0001). Torpedo faults, its one exception, only swaps class-table slots and
-# call targets, so no function-hooking library is linked.
+# (ADR-0001). Of its two exceptions, torpedo faults only swaps class-table slots
+# and call targets, and real hydrophones writes its few jumps itself, so no
+# function-hooking library is linked.
 
 # --- core: infra shared across every mod (logging today; AOB scanning and a
 # generic config reader land here as more mods need them — see ticket 02,
@@ -79,22 +82,52 @@ add_library(torpedo_faults_core STATIC
 )
 target_include_directories(torpedo_faults_core PUBLIC src)
 
+# --- hydrophones_core: the pure real hydrophones code ------------------------
+# How far the boat hears, the crew's range estimate, and the settings struct.
+# The C files, their tests and the game side in src/ape_act/hydrophones/ are also
+# what the separate Real Hydrophones mod is built from. They must stay the same in
+# both places, so a copy that differs from its recorded hash stops the build.
+set(HYDROPHONES_SHARED "${CMAKE_SOURCE_DIR}/src/mods/hydrophones/shared-files.txt")
+file(STRINGS "${HYDROPHONES_SHARED}" HYDROPHONES_HASHES REGEX "^[0-9a-f]")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${HYDROPHONES_SHARED}")
+foreach(line IN LISTS HYDROPHONES_HASHES)
+  string(REGEX MATCH "^([0-9a-f]+)  (.+)$" _ "${line}")
+  set(want "${CMAKE_MATCH_1}")
+  set(shared_file "${CMAKE_MATCH_2}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${shared_file}")
+  file(SHA256 "${CMAKE_SOURCE_DIR}/${shared_file}" have)
+  if(NOT have STREQUAL want)
+    message(FATAL_ERROR "${shared_file} differs from the copy in the separate Real Hydrophones mod "
+                        "(src/mods/hydrophones/shared-files.txt).")
+  endif()
+endforeach()
+add_library(hydrophones_core STATIC
+  src/mods/hydrophones/estimate.c
+  src/mods/hydrophones/hearing.c
+  src/mods/hydrophones/settings.cpp
+)
+target_include_directories(hydrophones_core PUBLIC src src/mods/hydrophones)
+target_compile_definitions(hydrophones_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+
 # --- ape.act: the injected module (PE32 DLL, `.act` extension) -----------
 # DllMain verifies the feature flags and the depth-stress constants struct
 # (ADR-0006) and starts a background thread, which starts each feature that is
 # on. Depth stress reads game memory, steps and writes, without hooks; torpedo
-# faults hooks the game (ADR-0001's exception).
+# faults and real hydrophones hook the game (ADR-0001's exceptions).
 add_library(ape_act SHARED
   src/ape_act/dllmain.cpp
   src/ape_act/code_scan.cpp
   src/ape_act/depth_stress_constants.cpp
   src/ape_act/feature_flags.cpp
   src/ape_act/game_memory.cpp
+  src/ape_act/hydrophones.cpp
+  src/ape_act/hydrophones/game.c
+  src/ape_act/hydrophones_settings.cpp
   src/ape_act/torpedo_faults.cpp
   src/ape_act/torpedo_faults_settings.cpp
 )
 target_include_directories(ape_act PRIVATE src)
-target_link_libraries(ape_act PRIVATE depth_stress_core torpedo_faults_core)
+target_link_libraries(ape_act PRIVATE depth_stress_core hydrophones_core torpedo_faults_core)
 
 # The Fault Trace names the release. The patcher's source is the one place that has it.
 set(APE_VERSION_SOURCE "${CMAKE_SOURCE_DIR}/src/patcher_gui/Version.cs")
@@ -133,8 +166,48 @@ add_executable(ape_tests
   tests/depth_stress_test.cpp
   tests/feature_flags_test.cpp
   tests/flooding_warning_test.cpp
+  tests/hydrophones_settings_test.cpp
   tests/torpedo_faults_test.cpp
 )
-target_link_libraries(ape_tests PRIVATE depth_stress_core torpedo_faults_core)
+target_link_libraries(ape_tests PRIVATE depth_stress_core hydrophones_core torpedo_faults_core)
 target_include_directories(ape_tests PRIVATE third_party/doctest)
 add_test(NAME ape_tests COMMAND ape_tests)
+
+# Real hydrophones' own tests: C programs, which the separate mod runs as well.
+set(HYDROPHONES_TESTS "${CMAKE_BINARY_DIR}/hydrophones")
+function(hydrophones_test name)
+  add_executable(${name} ${ARGN})
+  target_include_directories(${name} PRIVATE tests/hydrophones src/mods/hydrophones src/ape_act/hydrophones)
+  target_compile_definitions(${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_compile_options(${name} PRIVATE /utf-8)
+  add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY "${HYDROPHONES_TESTS}")
+  set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${HYDROPHONES_TESTS}")
+endfunction()
+set(HEARING src/mods/hydrophones/hearing.c)
+set(ESTIMATE src/mods/hydrophones/estimate.c)
+hydrophones_test(hydrophones_hearing tests/hydrophones/hearing_test.c ${HEARING})
+hydrophones_test(hydrophones_estimate tests/hydrophones/estimate_test.c ${ESTIMATE})
+# The KDB's three times: as it is, and with other figures for the GHG, which the KDB has to follow.
+hydrophones_test(hydrophones_kdb tests/hydrophones/kdb_test.c ${HEARING})
+hydrophones_test(hydrophones_kdb_near tests/hydrophones/kdb_test.c ${HEARING})
+target_compile_definitions(hydrophones_kdb_near PRIVATE RANGE_GHG=15000.0f WIDTH_GHG=8.0f DEAF_GHG=30.0f)
+hydrophones_test(hydrophones_kdb_far tests/hydrophones/kdb_test.c ${HEARING})
+target_compile_definitions(hydrophones_kdb_far PRIVATE RANGE_GHG=24000.0f WIDTH_GHG=2.0f DEAF_GHG=12.0f)
+# These two take in game.c as source.
+hydrophones_test(hydrophones_water tests/hydrophones/nsap_test.c tests/hydrophones/test_host.c ${HEARING} ${ESTIMATE})
+hydrophones_test(hydrophones_game tests/hydrophones/game_room.c tests/hydrophones/game_test.c tests/hydrophones/test_host.c ${HEARING} ${ESTIMATE})
+# It puts a stand-in for the game at the game's own addresses, so it must be loaded where the game would be.
+# The debug runtime would leave no room there.
+set_target_properties(hydrophones_game PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+target_link_options(hydrophones_game PRIVATE /BASE:0x400000 /DYNAMICBASE:NO /FIXED /INCREMENTAL:NO /OPT:REF)
+# Stand-ins for the Night Surface Attack Project, whole and lacking a value, and for Uboot Hydrophones.
+foreach(stand_in whole/sh5 lacking/sh5 other/UbootHydro)
+  string(REPLACE "/" "_" target "stand_in_${stand_in}")
+  get_filename_component(folder ${stand_in} DIRECTORY)
+  get_filename_component(file ${stand_in} NAME)
+  add_library(${target} SHARED tests/hydrophones/fake_nsap.c)
+  set_target_properties(${target} PROPERTIES PREFIX "" SUFFIX ".act" OUTPUT_NAME ${file}
+    RUNTIME_OUTPUT_DIRECTORY "${HYDROPHONES_TESTS}/build/${folder}"
+    ARCHIVE_OUTPUT_DIRECTORY "${HYDROPHONES_TESTS}/build/${folder}")
+endforeach()
+target_compile_definitions(stand_in_lacking_sh5 PRIVATE LACKING)

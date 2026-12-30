@@ -11,6 +11,14 @@
 > settings are a third struct (`src/mods/torpedo_faults/settings.hpp`, marker `APETORP1`, 36 bytes).
 > The manifest records every struct's offset.
 >
+> **Status note (2026-12-30): Real Hydrophones has a struct of its own, and its on/off switch is in it.**
+> `src/mods/hydrophones/settings.hpp`, marker `APEHYDR1`, 24 bytes: on, notepad, detailed log. The
+> switch is not in `APEFEAT1`, because a third flag would need a new version of that struct, and
+> the settings in an `ape.act` from v1.16 would then no longer read back. This way the three
+> earlier structs stay as they were, byte for byte, and a file without the new one reads as Real
+> Hydrophones off. The detailed log is for testing: the patcher always writes 0, and the window has no
+> field for it. The patcher deploys the file while any of the three features is wanted.
+>
 > **Exception: torpedo faults reads an optional text file**, `ape-torpedoes.ini` in the game
 > folder. It holds individual fault rates for modders, and a trace and forced faults for testers. That
 > is dozens of numbers the patcher's window has no place for, and nobody should have to rebuild APE to

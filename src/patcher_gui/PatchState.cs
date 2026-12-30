@@ -112,7 +112,7 @@ namespace ApePatcher
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;
 
-        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's other runtime
+        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's second runtime
         // feature. Off by default. Shown through TorpedoFaults.Groups (ApeAct.cs).
         public const double TorpedoRateMin = 0.1, TorpedoRateMax = 3.0;   // x every chance
 
@@ -120,6 +120,10 @@ namespace ApePatcher
         public double TorpedoRate = 1.0;
         public bool TorpedoCourse = true, TorpedoDepth = true, TorpedoPistol = true,
                     TorpedoPattern = true, TorpedoPropulsion = true;
+
+        // Real hydrophones: ape.act's third runtime feature. Off by default.
+        public bool HydrophonesApplied;
+        public bool HydrophonesNotepad;   // the game's notepad at the hydrophone stays
 
         static bool In(double v, double lo, double hi) { return v >= lo && v <= hi; }
 

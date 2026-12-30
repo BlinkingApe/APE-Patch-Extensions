@@ -31,6 +31,16 @@ namespace ApePatcher
         /// reads this table and never writes it (ticket 05, decision A-2).</summary>
         public bool DieselFlagOn;
 
+        /// <summary>h.sie's Hydrophone Fix, from the same table: read for advice
+        /// only.</summary>
+        public bool HsieHydrophoneFixOn;
+
+        /// <summary>What lies in the game folder that real hydrophones go by: the
+        /// Night Surface Attack Project, and other mods that do the same work.</summary>
+        public bool HasNsap;
+        public bool HasUbootHydrophones;
+        public List<string> SeparateHydrophones = new List<string>();
+
         /// <summary>Every playable U-boat class found under data/Submarine, for
         /// the crush-time patch (ticket 16). Empty when there are none.</summary>
         public List<UBoatZon> UBoats = new List<UBoatZon>();
@@ -121,10 +131,11 @@ namespace ApePatcher
     public class ApeActWrite
     {
         public bool Delete;
-        // Which features this write changes. It can be one, with the other
-        // staying as it is in the same file.
+        // Which features this write changes. It can be one, with the others
+        // staying as they are in the same file.
         public bool DepthStress;
         public bool TorpedoFaults;
+        public bool Hydrophones;
         public byte[] NewBytes;       // null when deleting, or when Refusal is set
         /// <summary>Why the template can't be written (a wrong marker or offset);
         /// Apply refuses the whole commit rather than write anything.</summary>
@@ -148,6 +159,7 @@ namespace ApePatcher
             if (patchId == DepthStress.PatchId)
                 return Clock != null || (ApeAct != null && ApeAct.DepthStress);
             if (patchId == TorpedoFaults.PatchId) return ApeAct != null && ApeAct.TorpedoFaults;
+            if (patchId == Hydrophones.PatchId) return ApeAct != null && ApeAct.Hydrophones;
             foreach (PlannedWrite w in Writes)
                 if (w.Patch.Id == patchId) return true;
             return false;
@@ -161,7 +173,8 @@ namespace ApePatcher
                 foreach (PlannedWrite w in Writes)
                     if (!seen.Contains(w.Patch.Id)) seen.Add(w.Patch.Id);
                 return seen.Count + (ZonWrites.Count > 0 ? 1 : 0) + (Zones != null ? 1 : 0)
-                    + (Touches(DepthStress.PatchId) ? 1 : 0) + (Touches(TorpedoFaults.PatchId) ? 1 : 0);
+                    + (Touches(DepthStress.PatchId) ? 1 : 0) + (Touches(TorpedoFaults.PatchId) ? 1 : 0)
+                    + (Touches(Hydrophones.PatchId) ? 1 : 0);
             }
         }
 
@@ -300,6 +313,11 @@ namespace ApePatcher
             Install.HsieVersion = ReadHsieVersion();
             Install.Supported = true;
             Install.DieselFlagOn = ReadFlag(manifest.Patch(Manifest.DieselPatchId).FlagIndex);
+            Install.HsieHydrophoneFixOn = ReadFlag(Hydrophones.HsieFixFlag);
+            Install.HasNsap = File.Exists(Path.Combine(dir, Hydrophones.NsapFile));
+            Install.HasUbootHydrophones = File.Exists(Path.Combine(dir, Hydrophones.UbootHydrophonesFile));
+            foreach (string name in Hydrophones.SeparateModFiles)
+                if (File.Exists(Path.Combine(dir, name))) Install.SeparateHydrophones.Add(name);
 
             foreach (Patch p in manifest.Patches)
             {
@@ -349,13 +367,16 @@ namespace ApePatcher
                 || Install.ClockCave.State == ClockCaveState.Applied);
             Install.SetApplied(ApePatcher.ClockCave.PatchId, Install.ClockCave.State == ClockCaveState.Applied);
 
-            // The runtime features share ape.act: its flags say which are applied
-            // (ADR-0006).
+            // The runtime features share ape.act: its flags say which are applied, and
+            // for real hydrophones their own struct (ADR-0006).
             ApeAct.ReadFlags(apeAct, manifest.FeatureFlagsStruct, Current);
             Install.SetAvailable(DepthStress.PatchId, apeActTemplate != null);
             Install.SetApplied(DepthStress.PatchId, Current.DepthApplied);
             Install.SetAvailable(TorpedoFaults.PatchId, apeActTemplate != null);
             Install.SetApplied(TorpedoFaults.PatchId, Current.TorpedoFaultsApplied);
+            Hydrophones.Read(apeAct, manifest.HydrophonesStruct, Current);
+            Install.SetAvailable(Hydrophones.PatchId, apeActTemplate != null);
+            Install.SetApplied(Hydrophones.PatchId, Current.HydrophonesApplied);
 
             ReadBack();
         }
@@ -614,8 +635,8 @@ namespace ApePatcher
         }
 
         /// <summary>The runtime features' write: the template with the desired flags
-        /// and values when either is wanted, unless the deployed file already holds
-        /// exactly that; a delete when neither is and ape.act is there.</summary>
+        /// and values when any is wanted, unless the deployed file already holds
+        /// exactly that; a delete when none is and ape.act is there.</summary>
         void PlanApeAct(WritePlan plan, PatchState desired)
         {
             ApeActWrite w = new ApeActWrite();
@@ -623,12 +644,13 @@ namespace ApePatcher
             // now or will be.
             w.DepthStress = desired.DepthApplied || Current.DepthApplied;
             w.TorpedoFaults = desired.TorpedoFaultsApplied || Current.TorpedoFaultsApplied;
-            if (!desired.DepthApplied && !desired.TorpedoFaultsApplied)
+            w.Hydrophones = desired.HydrophonesApplied || Current.HydrophonesApplied;
+            if (!desired.DepthApplied && !desired.TorpedoFaultsApplied && !desired.HydrophonesApplied)
             {
                 if (apeAct == null) return;
                 w.Delete = true;
-                // Also a file with neither feature on, which APE never writes.
-                if (!w.TorpedoFaults) w.DepthStress = true;
+                // Also a file with no feature on, which APE never writes.
+                if (!w.TorpedoFaults && !w.Hydrophones) w.DepthStress = true;
                 plan.ApeAct = w;
                 return;
             }
@@ -648,12 +670,13 @@ namespace ApePatcher
             plan.ApeAct = w;
 
             // On this build's own ape.act, a feature that is and stays as it was
-            // isn't part of the change. An older build's is replaced for both.
+            // isn't part of the change. An older build's is replaced for all.
             if (apeAct == null || !Same(apeAct, ApeAct.Build(apeActTemplate, manifest, Current))) return;
             w.DepthStress = desired.DepthApplied != Current.DepthApplied
                 || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct);
             w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied
                 || !SameStruct(apeAct, w.NewBytes, manifest.TorpedoFaultsStruct);
+            w.Hydrophones = !SameStruct(apeAct, w.NewBytes, manifest.HydrophonesStruct);
         }
 
         static bool SameStruct(byte[] a, byte[] b, ApeActStruct s)
@@ -942,6 +965,8 @@ namespace ApePatcher
                         report.SitesWritten.Add(ApeAct.FileName + " depth-stress constants");
                     if (plan.ApeAct.TorpedoFaults)
                         report.SitesWritten.Add(ApeAct.FileName + " torpedo-faults settings");
+                    if (plan.ApeAct.Hydrophones)
+                        report.SitesWritten.Add(ApeAct.FileName + " hydrophones settings");
                 }
             }
 
@@ -1150,11 +1175,13 @@ namespace ApePatcher
             }
             if (plan.Touches(TorpedoFaults.PatchId))
                 parts.Add(TorpedoFaults.PatchName + " (" + DescribeApeAct(plan, desired.TorpedoFaultsApplied) + ")");
+            if (plan.Touches(Hydrophones.PatchId))
+                parts.Add(Hydrophones.PatchName + " (" + DescribeApeAct(plan, desired.HydrophonesApplied) + ")");
             return "Written: " + string.Join(", ", parts.ToArray()) + ".";
         }
 
         /// <summary>What happened to ape.act, for a feature that is now `on` or
-        /// off. The file stays when the other feature still needs it.</summary>
+        /// off. The file stays when another feature still needs it.</summary>
         static string DescribeApeAct(WritePlan plan, bool on)
         {
             return plan.ApeAct.Delete ? ApeAct.FileName + " removed"

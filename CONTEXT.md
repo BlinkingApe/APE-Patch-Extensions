@@ -64,6 +64,20 @@ A Torpedo Fault that can only happen once the torpedo reaches a certain point, s
 The testing record of one shot: every chance, roll and outcome. Off by default.
 _Avoid_: "log" (that is `ape_act.log`)
 
+**Real Hydrophones**:
+The feature that decides how far the player's own boat hears, at the wheel and through the crew. Shown to players under this name. A separate mod of the same name exists (`real-hydrophones.act`); APE stands aside for it.
+_Avoid_: "Hydrophone Fix" (h.sie's, a different thing)
+
+**Set**:
+One of the boat's listening devices: GHG, KDB or Balkongerät.
+_Avoid_: "sensor" for players (the game's word for sets, radar and lookouts alike)
+
+**The wheel** and **the crew**:
+The two ways to listen. The wheel is the player turning the dial at the hydrophone station; the crew is the sound man searching by himself while nobody is there.
+
+**Deaf sector**:
+The bearings, by the boat's bow or stern, on which a set hears no ships.
+
 **Contact Prompt**:
 The box stock shows when the crew first sights a unit that one of the boat's guns could engage: "MERCHANT SPOTTED!" and so on, with Engage target, Maintain current orders, Dive to periscope depth, and a tick box that saves the answer as the default for that type of unit. Separate from the crew's sighting report. APE's "No contact prompt" removes the box and ignores saved defaults.
 _Avoid_: "popup", "contact message"

@@ -80,6 +80,17 @@ TORPEDO_FAULTS_FIELDS = [
 TORPEDO_FAULTS_SIZE = 36
 
 # Every marked struct in ape.act: (id, marker, version, size, fields).
+# Real hydrophones' settings (src/mods/hydrophones/settings.hpp), the same kind of
+# contract. Its on/off switch is in here, not in the feature flags.
+HYDROPHONES_MAGIC = b"APEHYDR1"
+HYDROPHONES_VERSION = 1
+HYDROPHONES_FIELDS = [
+    ("on", 12, "u32", "0 off, 1 on"),
+    ("notepad", 16, "u32", "0 hidden, 1 the game's own"),
+    ("log", 20, "u32", "detailed log, for tests: the patcher writes 0"),
+]
+HYDROPHONES_SIZE = 24
+
 APE_ACT_STRUCTS = [
     ("depth-stress", DEPTH_STRESS_MAGIC, DEPTH_STRESS_VERSION,
      DEPTH_STRESS_SIZE, DEPTH_STRESS_FIELDS),
@@ -87,6 +98,8 @@ APE_ACT_STRUCTS = [
      FEATURE_FLAGS_SIZE, FEATURE_FLAGS_FIELDS),
     ("torpedo-faults", TORPEDO_FAULTS_MAGIC, TORPEDO_FAULTS_VERSION,
      TORPEDO_FAULTS_SIZE, TORPEDO_FAULTS_FIELDS),
+    ("hydrophones", HYDROPHONES_MAGIC, HYDROPHONES_VERSION,
+     HYDROPHONES_SIZE, HYDROPHONES_FIELDS),
 ]
 
 # h.sie appends .pcode at VA 0x633000 / raw 0x145000 and .pconst at VA 0x63C000 /

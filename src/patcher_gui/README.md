@@ -2,7 +2,7 @@
 
 One exe, dropped in the SH3 game root. It finds the install by its own location,
 shows what is currently applied, lets the player edit hull repair, diesel damage,
-crush time, depth stress and torpedo faults, and commits every change in one verified write. Unchecking a feature and
+crush time, depth stress, torpedo faults and real hydrophones, and commits every change in one verified write. Unchecking a feature and
 applying restores the original bytes exactly — that is the uninstaller.
 
 Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
@@ -44,6 +44,8 @@ ZonFile       the crush-time patch's store: finds the playable U-boat .zon
               pristine <name>.zon.ape-orig for the revert (ADR-0010).
 ApeAct        the runtime features' store: ape.act's marked structs, holding
               which features are on and each one's settings (ADR-0006).
+Hydrophones   real hydrophones' settings there, and every text the window has
+              about them.
 PatchSession  the only seam. Open reports what an install is and holds; Apply
               verifies every site and writes all of it or none of it.
 IniFile       surgical hsie.ini editing -- named keys only, everything else

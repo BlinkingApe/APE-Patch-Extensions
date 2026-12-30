@@ -140,6 +140,7 @@ namespace ApePatcher
         public const string DepthStressStructId = "depth-stress";
         public const string FeatureFlagsStructId = "feature-flags";
         public const string TorpedoFaultsStructId = "torpedo-faults";
+        public const string HydrophonesStructId = "hydrophones";
 
         public int Schema;
         public int FlagTableOffset;
@@ -159,6 +160,10 @@ namespace ApePatcher
         /// <summary>Torpedo faults' settings struct in ape.act; null when the
         /// manifest records none.</summary>
         public ApeActStruct TorpedoFaultsStruct;
+
+        /// <summary>Real hydrophones' settings struct in ape.act; null when the
+        /// manifest records none.</summary>
+        public ApeActStruct HydrophonesStruct;
 
         public Patch Patch(string id)
         {
@@ -228,6 +233,7 @@ namespace ApePatcher
                     if (st.Id == DepthStressStructId) m.DepthStressStruct = st;
                     if (st.Id == FeatureFlagsStructId) m.FeatureFlagsStruct = st;
                     if (st.Id == TorpedoFaultsStructId) m.TorpedoFaultsStruct = st;
+                    if (st.Id == HydrophonesStructId) m.HydrophonesStruct = st;
                 }
             return m;
         }

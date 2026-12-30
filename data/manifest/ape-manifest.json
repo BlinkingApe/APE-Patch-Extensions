@@ -401,7 +401,7 @@
     "structs": [
       {
         "id": "depth-stress",
-        "offset": 457740,
+        "offset": 522764,
         "size": 40,
         "magic": "4150454450544831",
         "version": 2,
@@ -452,7 +452,7 @@
       },
       {
         "id": "feature-flags",
-        "offset": 457780,
+        "offset": 522804,
         "size": 20,
         "magic": "4150454645415431",
         "version": 1,
@@ -473,7 +473,7 @@
       },
       {
         "id": "torpedo-faults",
-        "offset": 457804,
+        "offset": 522948,
         "size": 36,
         "magic": "415045544f525031",
         "version": 1,
@@ -513,6 +513,33 @@
             "at": 32,
             "type": "u32",
             "note": "0 off, 1 on"
+          }
+        ]
+      },
+      {
+        "id": "hydrophones",
+        "offset": 522920,
+        "size": 24,
+        "magic": "4150454859445231",
+        "version": 1,
+        "fields": [
+          {
+            "id": "on",
+            "at": 12,
+            "type": "u32",
+            "note": "0 off, 1 on"
+          },
+          {
+            "id": "notepad",
+            "at": 16,
+            "type": "u32",
+            "note": "0 hidden, 1 the game's own"
+          },
+          {
+            "id": "log",
+            "at": 20,
+            "type": "u32",
+            "note": "detailed log, for tests: the patcher writes 0"
           }
         ]
       }

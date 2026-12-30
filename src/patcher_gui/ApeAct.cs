@@ -234,12 +234,15 @@ namespace ApePatcher
             PutFlag(image, m.FeatureFlagsStruct, "torpedo_faults", d.TorpedoFaultsApplied);
             if (d.DepthApplied) DepthStress.Write(image, m.DepthStressStruct, d);
             if (d.TorpedoFaultsApplied) TorpedoFaults.Write(image, m.TorpedoFaultsStruct, d);
+            if (d.HydrophonesApplied) Hydrophones.Write(image, m.HydrophonesStruct, d);
             return image;
         }
 
         /// <summary>Reads which features are on in a deployed ape.act; null when
         /// there is none, and then none is. An ape.act without readable flags is
-        /// one from v1.15 or earlier, which had depth stress only.</summary>
+        /// one from v1.15 or earlier, which had depth stress only. Real hydrophones'
+        /// switch isn't a flag here but in its own struct (Hydrophones.Read), so that
+        /// this one stays as v1.16 has it.</summary>
         public static void ReadFlags(byte[] image, ApeActStruct s, PatchState into)
         {
             int at = Locate(image, s);

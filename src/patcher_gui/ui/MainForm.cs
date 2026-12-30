@@ -60,6 +60,11 @@ namespace ApePatcher.Ui
         CheckBox[] torpedoGroups;   // one per TorpedoFaults.Groups
         NumericUpDown torpedoRate;
 
+        // real hydrophones
+        CheckBox hydroOn, hydroNotepad;
+        Label hydroTitle, hydroState, hydroNote;
+        Control hydroFields;
+
         // starboard motor zone fix (depth-pressure-stress ticket 33)
         CheckBox zoneOn;
         Label zoneTitle, zoneState;
@@ -406,6 +411,32 @@ namespace ApePatcher.Ui
             torpedoNote.Margin = new Padding(22, 2, 0, 12);
             column.Controls.Add(torpedoNote);
 
+            // ---- real hydrophones
+            hydroOn = new CheckBox();
+            hydroOn.AutoSize = true;
+            hydroOn.Text = "";
+            hydroTitle = Widgets.Label(Hydrophones.PatchName, Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(hydroOn, hydroTitle));
+            hydroOn.CheckedChanged += delegate { if (!binding) { desired.HydrophonesApplied = hydroOn.Checked; Sync(); } };
+
+            hydroState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            hydroState.Margin = new Padding(22, 2, 0, 4);
+            column.Controls.Add(hydroState);
+            foreach (Control c in new Control[] { hydroOn, hydroTitle, hydroState })
+                tips.SetToolTip(c, Hydrophones.Tip);
+
+            hydroNotepad = new CheckBox();
+            hydroNotepad.AutoSize = true;
+            hydroNotepad.Text = Hydrophones.NotepadLabel;
+            hydroNotepad.CheckedChanged += delegate { if (!binding) { desired.HydrophonesNotepad = hydroNotepad.Checked; Sync(); } };
+            tips.SetToolTip(hydroNotepad, Hydrophones.NotepadTip);
+            hydroFields = Fields(new Control[] { hydroNotepad });
+            column.Controls.Add(hydroFields);
+
+            hydroNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
+            hydroNote.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(hydroNote);
+
             // ---- starboard motor zone fix
             zoneOn = new CheckBox();
             zoneOn.AutoSize = true;
@@ -584,6 +615,8 @@ namespace ApePatcher.Ui
             order.Add(torpedoOn);
             order.AddRange(torpedoGroups);
             order.Add(torpedoRate);
+            order.Add(hydroOn);
+            order.Add(hydroNotepad);
             order.Add(zoneOn);
             order.Add(contactOn);
             order.Add(apply);
@@ -694,6 +727,7 @@ namespace ApePatcher.Ui
                 RenderCrush(install, supported);
                 RenderDepth(install, supported);
                 RenderTorpedoes(install, supported);
+                RenderHydrophones(install, supported);
                 RenderZoneFix(install, supported);
                 RenderContactPrompt(supported);
                 RenderReview();
@@ -863,6 +897,23 @@ namespace ApePatcher.Ui
                 : "";
             Widgets.SetWrappedText(torpedoNote, problem, torpedoNote.Width);
             torpedoNote.Visible = problem.Length > 0;
+        }
+
+        void RenderHydrophones(InstallReport install, bool supported)
+        {
+            bool usable = Hydrophones.Usable(install);
+            hydroOn.Enabled = usable;
+            hydroOn.Checked = desired.HydrophonesApplied && usable;
+            hydroTitle.ForeColor = usable ? SystemColors.ControlText : Look.Dim;
+            Widgets.SetWrappedText(hydroState, Hydrophones.Status(install, desired), hydroState.Width);
+
+            hydroNotepad.Enabled = usable && desired.HydrophonesApplied;
+            hydroNotepad.Checked = desired.HydrophonesNotepad;
+            hydroFields.Visible = supported;
+
+            string warning = Hydrophones.Warning(install, desired);
+            Widgets.SetWrappedText(hydroNote, warning, hydroNote.Width);
+            hydroNote.Visible = warning.Length > 0;
         }
 
         static decimal Clamp(decimal v, NumericUpDown n)
