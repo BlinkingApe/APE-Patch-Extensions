@@ -8,13 +8,33 @@
 > even under time compression; and a destroyed torpedo's address can be reused, so its entry has to
 > go in its destructor. The limits: nothing is hooked unless the player turns the feature on, every
 > hook site's bytes are checked first, and one mismatch leaves the whole feature off. Every other
-> feature still runs alongside the game without hooks.
+> feature but the one below still runs alongside the game without hooks.
 >
 > It is also the one exception to "APE never writes h.sie's flag table". h.sie's torpedo failure fix
 > would add its own failures to these, and it reads its switch at every shot. So at each order the
 > feature sets that one byte in memory: 0 in single player, the value it found in any other mode.
 > It does so only after its hooks are in, so a failed start leaves the fix working, and never on disk.
 > The sites and signatures are in `docs/re-notes/12-torpedo-faults-hooks.md`.
+
+> **Status note (2026-12-30): Real Hydrophones is the second exception.** The game compares each
+> ship's distance with the range of the listening set at one moment, and the range has to be
+> another one for every ship. A loop can't be there at that moment. So the feature steps in at the
+> start of that comparison, at the end of the set's turn, at the wheel's routine, at the
+> station's sea noise and at the range order, and replaces the one call that runs the station
+> once per frame. Unlike torpedo faults it writes jumps into routines, because these places are
+> no calls or class slots. The same limits hold: nothing is hooked unless the player turns the
+> feature on, every place it uses is compared first, and one mismatch leaves the whole feature
+> off, with a line in `ape_act.log`. Three of the hooks are in the middle of a routine, so they save and restore the
+> floating-point registers. While it is on, it also hides the hydrophone's notepad by two jumps,
+> unless the player keeps it, and it holds three factors of `Sensors.cfg` at zero in memory. A
+> lock shared with torpedo faults keeps the two from changing code at the same time. Nothing
+> is written on disk. The places are in `docs/re-notes/14-real-hydrophones-places.md`.
+
+> **Status note (2027-01-01): a second exception to "APE never writes h.sie's flag table", on disk.**
+> The patcher switches Stiebler's Silent Running Fix off in `sh3.exe` when depth stress is applied,
+> and on again when depth stress is taken out, if APE had switched it off. Its switch is in
+> Stiebler's own table, not h.sie's. `ape.act` does nothing about it in the running game. See
+> `.scratch/depth-pressure-stress/issues/37-own-flooding-warning-and-silent-running-fix.md`.
 
 APE needs to change existing game behavior (starting with crush-depth damage) at runtime. Considered a static binary patch to a target function's own bytes, an inline hook that replaces a target function via a trampoline (MinHook), and running APE's own logic in-process alongside the game while only reading/writing game memory (trainer-style, but in-process).
 

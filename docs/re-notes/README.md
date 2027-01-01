@@ -29,6 +29,8 @@ from scratch.
   depth stress's boat, depth and clock roots, with their chains, on OAE `20360fe8`.
 - `12-torpedo-faults-hooks.md` — the calls and class-table slots torpedo faults hooks, and
   the signatures that prove its field offsets, on OAE 2.0 TEST_3 and GWX-KC 2.5.
+- `14-real-hydrophones-places.md` — where Real Hydrophones changes the running game, which
+  files its places are proven on, and where the water comes from.
 
 ## Conventions
 

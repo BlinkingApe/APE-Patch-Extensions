@@ -5,17 +5,45 @@
 
 #include <cstring>
 
+#include "mods/depth_stress/extras.hpp"
 #include "mods/depth_stress/warning.hpp"
 
 namespace ds = ape::depth_stress;
 
 TEST_CASE("warning text is safe to hand the game's sprintf") {
   // Stock formats the string with no arguments: a '%' would be read as one.
-  CHECK(std::strchr(ds::kWarningText, '%') == nullptr);
+  CHECK(std::strchr(ds::kDefaultWarning, '%') == nullptr);
   // The report buffer is at most 0x130 bytes, NUL included.
-  CHECK(sizeof ds::kWarningText <= 0x130);
+  CHECK(sizeof ds::kDefaultWarning <= 0x130);
   // The game adds "CE: " from the speaker.
-  CHECK(std::strncmp(ds::kWarningText, "CE:", 3) != 0);
+  CHECK(std::strncmp(ds::kDefaultWarning, "CE:", 3) != 0);
+}
+
+TEST_CASE("the player's warning is used, and anything unsafe gives way to the default") {
+  const char* const standard = ds::kDefaultWarning;
+  ds::Extras e = ds::kDefaultExtras;
+  CHECK(std::strcmp(ds::warning_text(e), standard) == 0);
+
+  std::strcpy(e.warning, "Wasser im E-Maschinenraum!");
+  CHECK(ds::warning_text(e) == e.warning);
+
+  ds::Extras bad = e;
+  std::strcpy(bad.warning, "20 %s");
+  CHECK(std::strcmp(ds::warning_text(bad), standard) == 0);
+  bad = e;
+  bad.warning[0] = 0;
+  CHECK(std::strcmp(ds::warning_text(bad), standard) == 0);
+  bad = e;
+  std::memset(bad.warning, 'x', sizeof bad.warning);
+  CHECK(std::strcmp(ds::warning_text(bad), standard) == 0);
+  bad.warning[sizeof bad.warning - 1] = 0;  // the longest there can be
+  CHECK(ds::warning_text(bad) == bad.warning);
+  bad = e;
+  bad.version++;
+  CHECK(std::strcmp(ds::warning_text(bad), standard) == 0);
+  bad = e;
+  bad.magic[3] ^= 0x20;
+  CHECK(std::strcmp(ds::warning_text(bad), standard) == 0);
 }
 
 TEST_CASE("warning level: 5 points under the threshold, never under 1 %") {

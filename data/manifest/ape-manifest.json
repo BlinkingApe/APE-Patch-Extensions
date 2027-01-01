@@ -401,7 +401,7 @@
     "structs": [
       {
         "id": "depth-stress",
-        "offset": 457740,
+        "offset": 523280,
         "size": 40,
         "magic": "4150454450544831",
         "version": 2,
@@ -451,8 +451,29 @@
         ]
       },
       {
+        "id": "depth-stress-extras",
+        "offset": 523320,
+        "size": 260,
+        "magic": "4150454450545831",
+        "version": 1,
+        "fields": [
+          {
+            "id": "silent_fix_by_ape",
+            "at": 12,
+            "type": "u32",
+            "note": "1 when APE switched Stiebler's Silent Running Fix off"
+          },
+          {
+            "id": "warning",
+            "at": 16,
+            "type": "chars",
+            "note": "the flooding warning, NUL-terminated"
+          }
+        ]
+      },
+      {
         "id": "feature-flags",
-        "offset": 457780,
+        "offset": 523580,
         "size": 20,
         "magic": "4150454645415431",
         "version": 1,
@@ -473,7 +494,7 @@
       },
       {
         "id": "torpedo-faults",
-        "offset": 457804,
+        "offset": 523724,
         "size": 36,
         "magic": "415045544f525031",
         "version": 1,
@@ -513,6 +534,33 @@
             "at": 32,
             "type": "u32",
             "note": "0 off, 1 on"
+          }
+        ]
+      },
+      {
+        "id": "hydrophones",
+        "offset": 523696,
+        "size": 24,
+        "magic": "4150454859445231",
+        "version": 1,
+        "fields": [
+          {
+            "id": "on",
+            "at": 12,
+            "type": "u32",
+            "note": "0 off, 1 on"
+          },
+          {
+            "id": "notepad",
+            "at": 16,
+            "type": "u32",
+            "note": "0 hidden, 1 the game's own"
+          },
+          {
+            "id": "log",
+            "at": 20,
+            "type": "u32",
+            "note": "detailed log, for tests: the patcher writes 0"
           }
         ]
       }

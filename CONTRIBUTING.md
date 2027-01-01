@@ -44,6 +44,13 @@ against a real `sh3.exe`/`hsie.ini` before being added to the manifest
 existing patches follow. `build.cmd` regenerates the manifest and fails the
 build on drift, so keep the generator and the checked-in manifest in sync.
 
+## The hydrophone files
+
+`src/mods/hydrophones/` (but for `settings.*`), `src/ape_act/hydrophones/` and
+`tests/hydrophones/` are shared with the separate Real Hydrophones mod, byte for byte.
+The build fails if one of them no longer matches `src/mods/hydrophones/shared-files.txt`.
+Please open an issue rather than a PR for a change there.
+
 ## Scope
 
 APE targets `sh3.exe` and reads (never writes)

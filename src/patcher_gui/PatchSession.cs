@@ -31,6 +31,16 @@ namespace ApePatcher
         /// reads this table and never writes it (ticket 05, decision A-2).</summary>
         public bool DieselFlagOn;
 
+        /// <summary>h.sie's Hydrophone Fix, from the same table: read for advice
+        /// only.</summary>
+        public bool HsieHydrophoneFixOn;
+
+        /// <summary>What lies in the game folder that real hydrophones go by: the
+        /// Night Surface Attack Project, and other mods that do the same work.</summary>
+        public bool HasNsap;
+        public bool HasUbootHydrophones;
+        public List<string> SeparateHydrophones = new List<string>();
+
         /// <summary>Every playable U-boat class found under data/Submarine, for
         /// the crush-time patch (ticket 16). Empty when there are none.</summary>
         public List<UBoatZon> UBoats = new List<UBoatZon>();
@@ -40,6 +50,10 @@ namespace ApePatcher
 
         /// <summary>sh3.exe's clock cave, for the depth stress clock fix (ticket 36).</summary>
         public ClockCaveInfo ClockCave = new ClockCaveInfo();
+
+        /// <summary>Stiebler's Silent Running Fix, which depth stress replaces
+        /// (ticket 37).</summary>
+        public SilentFixState SilentFix = SilentFixState.NotThere;
 
         readonly Dictionary<string, bool> available = new Dictionary<string, bool>(StringComparer.Ordinal);
         readonly Dictionary<string, bool> applied = new Dictionary<string, bool>(StringComparer.Ordinal);
@@ -116,15 +130,23 @@ namespace ApePatcher
         public bool Restore;
     }
 
+    /// <summary>The switch of Stiebler's Silent Running Fix in sh3.exe: off with
+    /// depth stress, on again when Restore is set (ticket 37).</summary>
+    public class SilentFixWrite
+    {
+        public bool Restore;
+    }
+
     /// <summary>The runtime features' one file: ape.act deployed with the desired
     /// flags and values, or deleted (ADR-0006).</summary>
     public class ApeActWrite
     {
         public bool Delete;
-        // Which features this write changes. It can be one, with the other
-        // staying as it is in the same file.
+        // Which features this write changes. It can be one, with the others
+        // staying as they are in the same file.
         public bool DepthStress;
         public bool TorpedoFaults;
+        public bool Hydrophones;
         public byte[] NewBytes;       // null when deleting, or when Refusal is set
         /// <summary>Why the template can't be written (a wrong marker or offset);
         /// Apply refuses the whole commit rather than write anything.</summary>
@@ -137,6 +159,7 @@ namespace ApePatcher
         public List<ZonWrite> ZonWrites = new List<ZonWrite>();
         public ZonesCfgWrite Zones;   // null when Zones.cfg stays as it is
         public ClockCaveWrite Clock;  // null when the clock cave stays as it is
+        public SilentFixWrite SilentFix;   // null when that switch stays as it is
         public ApeActWrite ApeAct;    // null when ape.act stays as it is
 
         public bool Touches(string patchId)
@@ -144,10 +167,12 @@ namespace ApePatcher
             if (patchId == CrushTime.PatchId) return ZonWrites.Count > 0;
             if (patchId == MotorZoneFix.PatchId) return Zones != null;
             if (patchId == ClockCave.PatchId) return Clock != null;
-            // h.sie's clock cave goes in and out with depth stress (ticket 36).
+            // h.sie's clock cave goes in and out with depth stress (ticket 36), and
+            // Stiebler's Silent Running Fix the other way round (ticket 37).
             if (patchId == DepthStress.PatchId)
-                return Clock != null || (ApeAct != null && ApeAct.DepthStress);
+                return Clock != null || SilentFix != null || (ApeAct != null && ApeAct.DepthStress);
             if (patchId == TorpedoFaults.PatchId) return ApeAct != null && ApeAct.TorpedoFaults;
+            if (patchId == Hydrophones.PatchId) return ApeAct != null && ApeAct.Hydrophones;
             foreach (PlannedWrite w in Writes)
                 if (w.Patch.Id == patchId) return true;
             return false;
@@ -161,7 +186,8 @@ namespace ApePatcher
                 foreach (PlannedWrite w in Writes)
                     if (!seen.Contains(w.Patch.Id)) seen.Add(w.Patch.Id);
                 return seen.Count + (ZonWrites.Count > 0 ? 1 : 0) + (Zones != null ? 1 : 0)
-                    + (Touches(DepthStress.PatchId) ? 1 : 0) + (Touches(TorpedoFaults.PatchId) ? 1 : 0);
+                    + (Touches(DepthStress.PatchId) ? 1 : 0) + (Touches(TorpedoFaults.PatchId) ? 1 : 0)
+                    + (Touches(Hydrophones.PatchId) ? 1 : 0);
             }
         }
 
@@ -170,7 +196,7 @@ namespace ApePatcher
             get
             {
                 return Writes.Count == 0 && ZonWrites.Count == 0 && Zones == null && Clock == null
-                    && ApeAct == null;
+                    && SilentFix == null && ApeAct == null;
             }
         }
     }
@@ -300,6 +326,12 @@ namespace ApePatcher
             Install.HsieVersion = ReadHsieVersion();
             Install.Supported = true;
             Install.DieselFlagOn = ReadFlag(manifest.Patch(Manifest.DieselPatchId).FlagIndex);
+            Install.HsieHydrophoneFixOn = ReadFlag(Hydrophones.HsieFixFlag);
+            Install.SilentFix = SilentRunningFix.Classify(exe);
+            Install.HasNsap = File.Exists(Path.Combine(dir, Hydrophones.NsapFile));
+            Install.HasUbootHydrophones = File.Exists(Path.Combine(dir, Hydrophones.UbootHydrophonesFile));
+            foreach (string name in Hydrophones.SeparateModFiles)
+                if (File.Exists(Path.Combine(dir, name))) Install.SeparateHydrophones.Add(name);
 
             foreach (Patch p in manifest.Patches)
             {
@@ -349,13 +381,16 @@ namespace ApePatcher
                 || Install.ClockCave.State == ClockCaveState.Applied);
             Install.SetApplied(ApePatcher.ClockCave.PatchId, Install.ClockCave.State == ClockCaveState.Applied);
 
-            // The runtime features share ape.act: its flags say which are applied
-            // (ADR-0006).
+            // The runtime features share ape.act: its flags say which are applied, and
+            // for real hydrophones their own struct (ADR-0006).
             ApeAct.ReadFlags(apeAct, manifest.FeatureFlagsStruct, Current);
             Install.SetAvailable(DepthStress.PatchId, apeActTemplate != null);
             Install.SetApplied(DepthStress.PatchId, Current.DepthApplied);
             Install.SetAvailable(TorpedoFaults.PatchId, apeActTemplate != null);
             Install.SetApplied(TorpedoFaults.PatchId, Current.TorpedoFaultsApplied);
+            Hydrophones.Read(apeAct, manifest.HydrophonesStruct, Current);
+            Install.SetAvailable(Hydrophones.PatchId, apeActTemplate != null);
+            Install.SetApplied(Hydrophones.PatchId, Current.HydrophonesApplied);
 
             ReadBack();
         }
@@ -399,7 +434,9 @@ namespace ApePatcher
                     if (!ContextMatches(s, onDisk)) continue;
                     if (!Same(onDisk, s.Original)) foundApeValue = true;
                 }
-                else
+                // The diesel report's text says nothing either way: a translated
+                // install has its own before APE ever ran (ticket 16).
+                else if (s.Store == SiteStore.HsieIni)
                 {
                     string line = StoreFor(s).Line(s.Key);
                     if (line == null) continue;
@@ -442,13 +479,57 @@ namespace ApePatcher
             return string.Equals(raw, Fmt.Sci(value), StringComparison.Ordinal);
         }
 
+        /// <summary>The one en_menu.txt site: the diesel report's text.</summary>
+        Site DieselMessageSite()
+        {
+            foreach (Site s in manifest.Patch(Manifest.DieselPatchId).SitesIn(SiteStore.MenuText)) return s;
+            throw new PatchException("The manifest has no diesel report text.");
+        }
+
+        /// <summary>The text the window opens with: whatever the file holds, unless
+        /// that is h.sie's English warning or nothing, where it is APE's default
+        /// (ticket 16).</summary>
+        void ReadDieselMessage()
+        {
+            Site s = DieselMessageSite();
+            string raw = menuText.Value(s.Key);
+            Current.DieselMessage = string.IsNullOrEmpty(raw) || IsHsieWarning(s)
+                ? s.LiteralValue : DieselReport.FromFile(raw);
+            Current.DieselMessageAsRead = Current.DieselMessage;
+        }
+
+        bool IsHsieWarning(Site s)
+        {
+            return string.Equals(menuText.Line(s.Key), s.OriginalLine, StringComparison.Ordinal);
+        }
+
+        /// <summary>The report's line for a desired state. A text the player left
+        /// alone stays byte for byte, and one of their own stays when the feature is
+        /// taken out: only APE's default gives way to h.sie's warning.</summary>
+        string DieselMessageLine(Site s, PatchState desired)
+        {
+            string have = menuText.Line(s.Key), value = menuText.Value(s.Key);
+            if (!desired.DieselApplied)
+                return value == null || value == s.LiteralValue ? s.OriginalLine : have;
+
+            string text = (desired.DieselMessage ?? "").Trim();
+            if (text.Length == 0) return s.Key + "=" + s.LiteralValue;
+            if (!string.IsNullOrEmpty(value) && !IsHsieWarning(s)
+                && string.Equals(desired.DieselMessage, DieselReport.FromFile(value), StringComparison.Ordinal))
+                return have;
+            return s.Key + "=" + DieselReport.ToFile(text);
+        }
+
         void ReadBack()
         {
+            ReadDieselMessage();
+
             // Each runtime feature reads back from the deployed ape.act when there is
             // one, else from the template's defaults (ADR-0006). A struct whose
             // marker doesn't check out is never read.
             if (!DepthStress.Read(apeAct, manifest.DepthStressStruct, Current))
                 DepthStress.Read(apeActTemplate, manifest.DepthStressStruct, Current);
+            DepthStress.ReadExtras(apeAct, apeActTemplate, manifest.DepthExtrasStruct, Current);
             if (!TorpedoFaults.Read(apeAct, manifest.TorpedoFaultsStruct, Current))
                 TorpedoFaults.Read(apeActTemplate, manifest.TorpedoFaultsStruct, Current);
 
@@ -572,6 +653,7 @@ namespace ApePatcher
             PlanZons(plan, desired);
             PlanZonesFix(plan, desired);
             PlanClockCave(plan, desired);
+            PlanSilentFix(plan, desired);
             PlanApeAct(plan, desired);
             return plan;
         }
@@ -613,22 +695,42 @@ namespace ApePatcher
             }
         }
 
+        /// <summary>Stiebler's Silent Running Fix goes off whenever depth stress is
+        /// wanted and it is on, also when the player switched it on again since. It
+        /// comes back with depth stress gone, if APE had switched it off and it still
+        /// is off.</summary>
+        void PlanSilentFix(WritePlan plan, PatchState desired)
+        {
+            if (desired.DepthApplied && Install.SilentFix == SilentFixState.On)
+                plan.SilentFix = new SilentFixWrite();
+            else if (!desired.DepthApplied && Current.SilentFixByApe && Install.SilentFix == SilentFixState.Off)
+            {
+                plan.SilentFix = new SilentFixWrite();
+                plan.SilentFix.Restore = true;
+            }
+        }
+
         /// <summary>The runtime features' write: the template with the desired flags
-        /// and values when either is wanted, unless the deployed file already holds
-        /// exactly that; a delete when neither is and ape.act is there.</summary>
+        /// and values when any is wanted, unless the deployed file already holds
+        /// exactly that; a delete when none is and ape.act is there.</summary>
         void PlanApeAct(WritePlan plan, PatchState desired)
         {
             ApeActWrite w = new ApeActWrite();
+            // ape.act keeps the note of who switched the Silent Running Fix off.
+            desired = desired.Clone();
+            desired.SilentFixByApe = desired.DepthApplied
+                && (Current.SilentFixByApe || plan.SilentFix != null);
             // Until shown otherwise, the write is about every feature that is on
             // now or will be.
             w.DepthStress = desired.DepthApplied || Current.DepthApplied;
             w.TorpedoFaults = desired.TorpedoFaultsApplied || Current.TorpedoFaultsApplied;
-            if (!desired.DepthApplied && !desired.TorpedoFaultsApplied)
+            w.Hydrophones = desired.HydrophonesApplied || Current.HydrophonesApplied;
+            if (!desired.DepthApplied && !desired.TorpedoFaultsApplied && !desired.HydrophonesApplied)
             {
                 if (apeAct == null) return;
                 w.Delete = true;
-                // Also a file with neither feature on, which APE never writes.
-                if (!w.TorpedoFaults) w.DepthStress = true;
+                // Also a file with no feature on, which APE never writes.
+                if (!w.TorpedoFaults && !w.Hydrophones) w.DepthStress = true;
                 plan.ApeAct = w;
                 return;
             }
@@ -648,12 +750,14 @@ namespace ApePatcher
             plan.ApeAct = w;
 
             // On this build's own ape.act, a feature that is and stays as it was
-            // isn't part of the change. An older build's is replaced for both.
+            // isn't part of the change. An older build's is replaced for all.
             if (apeAct == null || !Same(apeAct, ApeAct.Build(apeActTemplate, manifest, Current))) return;
             w.DepthStress = desired.DepthApplied != Current.DepthApplied
-                || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct);
+                || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct)
+                || !SameStruct(apeAct, w.NewBytes, manifest.DepthExtrasStruct);
             w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied
                 || !SameStruct(apeAct, w.NewBytes, manifest.TorpedoFaultsStruct);
+            w.Hydrophones = !SameStruct(apeAct, w.NewBytes, manifest.HydrophonesStruct);
         }
 
         static bool SameStruct(byte[] a, byte[] b, ApeActStruct s)
@@ -722,6 +826,7 @@ namespace ApePatcher
 
         string TargetLine(Patch p, Site s, PatchState desired)
         {
+            if (s.Store == SiteStore.MenuText) return DieselMessageLine(s, desired);
             if (!Wanted(p, desired)) return s.OriginalLine;
             return s.Key + "=" + IniValueFor(s, desired);
         }
@@ -825,6 +930,11 @@ namespace ApePatcher
                     + "and below the high end, which must itself be below 1.";
                 return report;
             }
+            if (desired.DieselApplied && desired.DieselMessageProblem != null)
+            {
+                report.Message = "APE refused to write: " + desired.DieselMessageProblem;
+                return report;
+            }
             if (desired.CrushApplied && !desired.CrushTimeValid)
             {
                 report.Message = "APE refused to write: the crush time must be from "
@@ -852,6 +962,11 @@ namespace ApePatcher
                 return report;
             }
 
+            if (desired.DepthApplied && desired.MotorMessageProblem != null)
+            {
+                report.Message = "APE refused to write: " + desired.MotorMessageProblem;
+                return report;
+            }
             if (desired.TorpedoFaultsApplied && !desired.TorpedoRateValid)
             {
                 report.Message = "APE refused to write: the torpedo fault rate must be from "
@@ -927,6 +1042,14 @@ namespace ApePatcher
                 report.SitesWritten.Add(Sh3ExeName + (plan.Clock.Restore
                     ? " clock store restored" : " clock-mirror cave"));
             }
+            if (plan.SilentFix != null)
+            {
+                newExe[SilentRunningFix.SwitchOffset] = plan.SilentFix.Restore
+                    ? SilentRunningFix.OnByte : SilentRunningFix.OffByte;
+                exeChanged = true;
+                report.SitesWritten.Add(Sh3ExeName + " " + SilentRunningFix.Name
+                    + (plan.SilentFix.Restore ? " on" : " off"));
+            }
             foreach (ZonWrite z in plan.ZonWrites)
                 report.SitesWritten.Add(z.Boat.RelativePath + " CrashSpeed");
             if (plan.Zones != null)
@@ -942,6 +1065,8 @@ namespace ApePatcher
                         report.SitesWritten.Add(ApeAct.FileName + " depth-stress constants");
                     if (plan.ApeAct.TorpedoFaults)
                         report.SitesWritten.Add(ApeAct.FileName + " torpedo-faults settings");
+                    if (plan.ApeAct.Hydrophones)
+                        report.SitesWritten.Add(ApeAct.FileName + " hydrophones settings");
                 }
             }
 
@@ -1146,15 +1271,19 @@ namespace ApePatcher
                 if (plan.ApeAct != null && plan.ApeAct.DepthStress) what.Add(DescribeApeAct(plan, desired.DepthApplied));
                 if (plan.Clock != null)
                     what.Add(Sh3ExeName + (plan.Clock.Restore ? " clock code removed" : " clock code added"));
+                if (plan.SilentFix != null)
+                    what.Add(SilentRunningFix.Name + (plan.SilentFix.Restore ? " on again" : " off"));
                 parts.Add(DepthStress.PatchName + " (" + string.Join(", ", what.ToArray()) + ")");
             }
             if (plan.Touches(TorpedoFaults.PatchId))
                 parts.Add(TorpedoFaults.PatchName + " (" + DescribeApeAct(plan, desired.TorpedoFaultsApplied) + ")");
+            if (plan.Touches(Hydrophones.PatchId))
+                parts.Add(Hydrophones.PatchName + " (" + DescribeApeAct(plan, desired.HydrophonesApplied) + ")");
             return "Written: " + string.Join(", ", parts.ToArray()) + ".";
         }
 
         /// <summary>What happened to ape.act, for a feature that is now `on` or
-        /// off. The file stays when the other feature still needs it.</summary>
+        /// off. The file stays when another feature still needs it.</summary>
         static string DescribeApeAct(WritePlan plan, bool on)
         {
             return plan.ApeAct.Delete ? ApeAct.FileName + " removed"
@@ -1212,6 +1341,7 @@ namespace ApePatcher
                                 + " is not in this " + fileName + "."
                                 + Environment.NewLine
                                 + "Nothing was written, in any file.";
+                        if (s.Store == SiteStore.MenuText) continue;   // the player's own text (ticket 16)
                         if (IniLineIsRecognised(s, have)) continue;
                         if (allowForeignWrite) continue;
                         foreignWrite = true;

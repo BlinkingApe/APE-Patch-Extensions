@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "ape_act/code_lock.hpp"
 #include "ape_act/code_scan.hpp"
 #include "ape_act/game_root.hpp"
 #include "ape_act/torpedo_faults_addresses.hpp"
@@ -564,6 +565,7 @@ Address address_of(F* function) {
 // Swaps four bytes in one step, so the game never sees half of them, even if it
 // runs this code right now.
 bool swap_in(const Hook& h, Address value) {
+  const std::lock_guard<std::mutex> lock(g_code_lock);
   DWORD before = 0, ignored = 0;
   void* const at = reinterpret_cast<void*>(h.at);
   if (!VirtualProtect(at, 4, h.protection, &before)) return false;

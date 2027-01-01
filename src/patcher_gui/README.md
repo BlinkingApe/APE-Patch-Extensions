@@ -2,7 +2,7 @@
 
 One exe, dropped in the SH3 game root. It finds the install by its own location,
 shows what is currently applied, lets the player edit hull repair, diesel damage,
-crush time, depth stress and torpedo faults, and commits every change in one verified write. Unchecking a feature and
+crush time, depth stress, torpedo faults and real hydrophones, and commits every change in one verified write. Unchecking a feature and
 applying restores the original bytes exactly — that is the uninstaller.
 
 Spec: [`.scratch/gui-patcher/PRD.md`](../../.scratch/gui-patcher/PRD.md).
@@ -38,12 +38,20 @@ PatchState    the desired-state model -- the features' fields and every
 Review        "what will change", in game terms. Never names a file, an
               address or a ValN key -- except the crush-time patch, which
               names each .zon it writes.
+DieselReport  the message shown after diesel damage, which is the player's to write:
+              its alphabet, its limits, and what is wrong with one. The flooding
+              warning of depth stress goes by the same rules.
 ZonFile       the crush-time patch's store: finds the playable U-boat .zon
               files, parses Hit_Points/CrashSpeed by key, and judges each as
               stock, APE's, changed by another mod, or unreadable. Keeps a
               pristine <name>.zon.ape-orig for the revert (ADR-0010).
 ApeAct        the runtime features' store: ape.act's marked structs, holding
-              which features are on and each one's settings (ADR-0006).
+              which features are on and each one's settings (ADR-0006), and the
+              player's own flooding warning.
+SilentRunningFix  the switch of Stiebler's fix in sh3.exe, which goes off with
+              depth stress and on again without it, if APE had switched it off.
+Hydrophones   real hydrophones' settings there, and every text the window has
+              about them.
 PatchSession  the only seam. Open reports what an install is and holds; Apply
               verifies every site and writes all of it or none of it.
 IniFile       surgical hsie.ini editing -- named keys only, everything else

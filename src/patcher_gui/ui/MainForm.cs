@@ -36,6 +36,7 @@ namespace ApePatcher.Ui
         CheckBox dieselOn;
         Label dieselTitle, dieselState, dieselState2, dieselNote;
         NumericUpDown rate, bandLo, bandHi;
+        TextBox dieselMessage;
         Label rateUnitLabel;
         FlowLayoutPanel statsBox;
         Panel dieselFields;
@@ -51,6 +52,7 @@ namespace ApePatcher.Ui
         CheckBox depthOn;
         Label depthTitle, depthState, depthNote;
         Control depthFields;
+        TextBox motorMessage;
         List<DepthField> depthInputs = new List<DepthField>();
 
         // torpedo faults (.scratch/torpedo-faults/PRD.md)
@@ -59,6 +61,11 @@ namespace ApePatcher.Ui
         Control torpedoFields;
         CheckBox[] torpedoGroups;   // one per TorpedoFaults.Groups
         NumericUpDown torpedoRate;
+
+        // real hydrophones
+        CheckBox hydroOn, hydroNotepad;
+        Label hydroTitle, hydroState, hydroNote;
+        Control hydroFields;
 
         // starboard motor zone fix (depth-pressure-stress ticket 33)
         CheckBox zoneOn;
@@ -181,7 +188,7 @@ namespace ApePatcher.Ui
             column.Padding = new Padding(18, 14, 12, 14);
             column.BackColor = Look.Page;
 
-            const int inner = 390;
+            const int inner = 380;
 
             // ---- hull repair
             hullOn = new CheckBox();
@@ -251,6 +258,16 @@ namespace ApePatcher.Ui
                 Widgets.Label("to", Look.Base, Look.Dim),
                 bandHi,
                 Widgets.Label("of one engine per event", Look.Base, Look.Dim) }));
+            // The diesel report (gui-patcher ticket 16). No MaxLength: a longer text
+            // already in the file has to show whole.
+            dieselMessage = new TextBox();
+            dieselMessage.Width = inner - 30;
+            dieselMessage.TextChanged += delegate { if (!binding) { desired.DieselMessage = dieselMessage.Text; Sync(); } };
+            stack.Controls.Add(Fields(new Control[] {
+                Widgets.Label("Message in the game (leave empty for APE's own)", Look.Base, Look.Dim) }));
+            Control messageRow = Fields(new Control[] { dieselMessage });
+            dieselMessage.Margin = new Padding(0);
+            stack.Controls.Add(messageRow);
             dieselFields.Controls.Add(stack);
             column.Controls.Add(dieselFields);
 
@@ -350,6 +367,17 @@ namespace ApePatcher.Ui
                 PatchState.MotorDamageMax, 1, 0.5m, DepthStress.MotorDamageTip,
                 delegate { return desired.MotorDamage; }, delegate(double v) { desired.MotorDamage = v; });
 
+            // The flooding warning (ticket 37), by the diesel report's rules.
+            motorMessage = new TextBox();
+            motorMessage.Width = inner - 30;
+            motorMessage.TextChanged += delegate { if (!binding) { desired.MotorMessage = motorMessage.Text; Sync(); } };
+            Label motorMessageLabel = Widgets.Label(DepthStress.MessageLabel, Look.Base, Look.Dim);
+            tips.SetToolTip(motorMessage, DepthStress.MessageTip);
+            tips.SetToolTip(motorMessageLabel, DepthStress.MessageTip);
+            depthStack.Controls.Add(Fields(new Control[] { motorMessageLabel }));
+            depthStack.Controls.Add(Fields(new Control[] { motorMessage }));
+            motorMessage.Margin = new Padding(0);
+
             depthNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
             depthNote.Margin = new Padding(22, 2, 0, 12);
             column.Controls.Add(depthNote);
@@ -405,6 +433,32 @@ namespace ApePatcher.Ui
             torpedoNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
             torpedoNote.Margin = new Padding(22, 2, 0, 12);
             column.Controls.Add(torpedoNote);
+
+            // ---- real hydrophones
+            hydroOn = new CheckBox();
+            hydroOn.AutoSize = true;
+            hydroOn.Text = "";
+            hydroTitle = Widgets.Label(Hydrophones.PatchName, Look.Bold, SystemColors.ControlText);
+            column.Controls.Add(Row(hydroOn, hydroTitle));
+            hydroOn.CheckedChanged += delegate { if (!binding) { desired.HydrophonesApplied = hydroOn.Checked; Sync(); } };
+
+            hydroState = Widgets.Wrapped("", Look.Base, Look.Dim, inner);
+            hydroState.Margin = new Padding(22, 2, 0, 4);
+            column.Controls.Add(hydroState);
+            foreach (Control c in new Control[] { hydroOn, hydroTitle, hydroState })
+                tips.SetToolTip(c, Hydrophones.Tip);
+
+            hydroNotepad = new CheckBox();
+            hydroNotepad.AutoSize = true;
+            hydroNotepad.Text = Hydrophones.NotepadLabel;
+            hydroNotepad.CheckedChanged += delegate { if (!binding) { desired.HydrophonesNotepad = hydroNotepad.Checked; Sync(); } };
+            tips.SetToolTip(hydroNotepad, Hydrophones.NotepadTip);
+            hydroFields = Fields(new Control[] { hydroNotepad });
+            column.Controls.Add(hydroFields);
+
+            hydroNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
+            hydroNote.Margin = new Padding(22, 2, 0, 12);
+            column.Controls.Add(hydroNote);
 
             // ---- starboard motor zone fix
             zoneOn = new CheckBox();
@@ -579,11 +633,13 @@ namespace ApePatcher.Ui
         {
             // Top to bottom through the left column, ending on Apply.
             List<Control> order = new List<Control>(new Control[] { hullOn, hullMin, hullMax,
-                dieselOn, rate, bandLo, bandHi, crushOn, crushTime, depthOn });
+                dieselOn, rate, bandLo, bandHi, dieselMessage, crushOn, crushTime, depthOn });
             foreach (DepthField f in depthInputs) order.Add(f.Box);
             order.Add(torpedoOn);
             order.AddRange(torpedoGroups);
             order.Add(torpedoRate);
+            order.Add(hydroOn);
+            order.Add(hydroNotepad);
             order.Add(zoneOn);
             order.Add(contactOn);
             order.Add(apply);
@@ -633,7 +689,9 @@ namespace ApePatcher.Ui
                 dieselTitle.ForeColor = dieselAvailable ? SystemColors.ControlText : Look.Dim;
 
                 bool fieldsLive = dieselAvailable && desired.DieselApplied;
-                rate.Enabled = bandLo.Enabled = bandHi.Enabled = fieldsLive;
+                rate.Enabled = bandLo.Enabled = bandHi.Enabled = dieselMessage.Enabled = fieldsLive;
+                // Only when it differs: setting it moves the cursor.
+                if (dieselMessage.Text != desired.DieselMessage) dieselMessage.Text = desired.DieselMessage;
                 rate.Value = Clamp((decimal)desired.Rate, rate);
                 bandLo.Value = Clamp((decimal)desired.BandLo, bandLo);
                 bandHi.Value = Clamp((decimal)desired.BandHi, bandHi);
@@ -650,8 +708,8 @@ namespace ApePatcher.Ui
                         : "Unavailable — APE does not recognise this install.",
                         dieselState.Width);
                     Widgets.SetWrappedText(dieselState2, supported
-                        ? "Turn it on in HsieOptionsSelector, then reopen APE. APE reads h.sie's "
-                          + "switches and never writes them."
+                        ? "Turn it on in HsieOptionsSelector, then reopen APE. APE doesn't switch "
+                          + "it on for you."
                         : "", dieselState2.Width);
                     dieselState2.Visible = supported;
                     dieselNote.Visible = false;
@@ -674,6 +732,7 @@ namespace ApePatcher.Ui
                         !desired.BandValid ? "The band needs a low end above 0 and below the high end."
                         : !desired.RateValid ? "The rate must be above 0 and at or below "
                               + Fmt.Int((int)PatchState.RateCeiling) + "."
+                        : desired.DieselMessageProblem != null ? desired.DieselMessageProblem
                         : desired.UnderFloat32Epsilon
                             ? "That rate is finer than the game could otherwise resolve. It works "
                               + "only because APE replaces h.sie's probability helper."
@@ -694,6 +753,7 @@ namespace ApePatcher.Ui
                 RenderCrush(install, supported);
                 RenderDepth(install, supported);
                 RenderTorpedoes(install, supported);
+                RenderHydrophones(install, supported);
                 RenderZoneFix(install, supported);
                 RenderContactPrompt(supported);
                 RenderReview();
@@ -800,6 +860,8 @@ namespace ApePatcher.Ui
                 f.Box.Enabled = fieldsLive;
                 f.Box.Value = Clamp((decimal)f.Get(), f.Box);
             }
+            motorMessage.Enabled = fieldsLive && desired.MotorDamage > 0;
+            if (motorMessage.Text != desired.MotorMessage) motorMessage.Text = desired.MotorMessage;
             depthFields.Visible = supported;
 
             string state =
@@ -817,6 +879,8 @@ namespace ApePatcher.Ui
             ClockCaveState clock = install.ClockCave.State;
             string problem = desired.DepthApplied && !desired.DepthStressValid
                 ? "A depth-stress value is out of range. Hover a field to see what it allows."
+                : supported && desired.DepthApplied && desired.MotorMessageProblem != null
+                ? desired.MotorMessageProblem
                 : !supported || !desired.DepthApplied || clock == ClockCaveState.NotNeeded
                   || clock == ClockCaveState.Missing || clock == ClockCaveState.Applied ? ""
                 : "This " + PatchSession.Sh3ExeName + " lacks h.sie's clock code that depth stress "
@@ -863,6 +927,23 @@ namespace ApePatcher.Ui
                 : "";
             Widgets.SetWrappedText(torpedoNote, problem, torpedoNote.Width);
             torpedoNote.Visible = problem.Length > 0;
+        }
+
+        void RenderHydrophones(InstallReport install, bool supported)
+        {
+            bool usable = Hydrophones.Usable(install);
+            hydroOn.Enabled = usable;
+            hydroOn.Checked = desired.HydrophonesApplied && usable;
+            hydroTitle.ForeColor = usable ? SystemColors.ControlText : Look.Dim;
+            Widgets.SetWrappedText(hydroState, Hydrophones.Status(install, desired), hydroState.Width);
+
+            hydroNotepad.Enabled = usable && desired.HydrophonesApplied;
+            hydroNotepad.Checked = desired.HydrophonesNotepad;
+            hydroFields.Visible = supported;
+
+            string warning = Hydrophones.Warning(install, desired);
+            Widgets.SetWrappedText(hydroNote, warning, hydroNote.Width);
+            hydroNote.Visible = warning.Length > 0;
         }
 
         static decimal Clamp(decimal v, NumericUpDown n)
@@ -954,7 +1035,7 @@ namespace ApePatcher.Ui
             bool valid = (!desired.HullApplied || desired.HullValid)
                       && (!desired.DieselApplied || desired.DieselValid)
                       && (!desired.CrushApplied || desired.CrushTimeValid)
-                      && (!desired.DepthApplied || desired.DepthStressValid)
+                      && (!desired.DepthApplied || (desired.DepthStressValid && desired.MotorMessageProblem == null))
                       && (!desired.TorpedoFaultsApplied || desired.TorpedoRateValid);
             bool anything = !session.Plan(desired).Empty;
 

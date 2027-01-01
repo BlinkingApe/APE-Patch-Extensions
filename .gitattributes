@@ -1,1 +1,7 @@
 data/manifest/*.json text eol=lf
+# Compared by hash when the build is configured, so the same bytes on every machine.
+src/mods/hydrophones/*.c text eol=lf
+src/mods/hydrophones/*.h text eol=lf
+src/mods/hydrophones/shared-files.txt text eol=lf
+src/ape_act/hydrophones/* text eol=lf
+tests/hydrophones/* text eol=lf

@@ -85,6 +85,53 @@ namespace ApePatcher
             into.HullMult2 = Math.Round(ApeAct.Get(image, at, s, "t2_hull_mult"), 2);
             return true;
         }
+
+        public const string MessageLabel = "Message in the game (leave empty for APE's own)";
+
+        /// <summary>The template's own warning (extras.hpp), for the review; a test holds
+        /// the two together.</summary>
+        public const string DefaultMessage =
+            "Water in the motor room, sir! Pump it out or stop the motors!";
+
+        public const string MessageTip =
+            "What the chief engineer says once when the water in the electric engine room comes "
+            + "within 5 points of the flooding threshold and the motors are running." + "\n"
+            + "There is no such message while Motor damage is 0." + "\n" + LaunchNote;
+
+        /// <summary>The percentage of flood at which the chief engineer warns
+        /// (src/mods/depth_stress/warning.cpp).</summary>
+        public static double WarningLevel(PatchState d) { return Math.Max(d.FloodThreshold - 5, 1); }
+
+        /// <summary>Writes the flooding warning and the note about the Silent Running
+        /// Fix. An empty text leaves the template's default, and so does one that was
+        /// never valid because motor damage is 0.</summary>
+        public static void WriteExtras(byte[] image, ApeActStruct s, PatchState d)
+        {
+            ApeAct.Require(image, s);
+            ApeAct.PutFlag(image, s, "silent_fix_by_ape", d.SilentFixByApe);
+            string raw = d.MotorMessageRaw;
+            if (d.MotorMessageEdited && DieselReport.Problem(d.MotorMessage) == null)
+                raw = DieselReport.ToFile(d.MotorMessage.Trim());
+            if (raw.Length == 0) return;
+            int at = s.FieldAt("warning"), room = s.Size - at;
+            if (raw.Length >= room) throw new PatchException("the flooding warning is too long");
+            for (int i = 0; i < room; i++)
+                image[s.Offset + at + i] = i < raw.Length ? (byte)raw[i] : (byte)0;
+        }
+
+        /// <summary>Reads them back; the warning from `template` where `image` has no
+        /// such struct, as in an ape.act from v1.16 or earlier.</summary>
+        public static void ReadExtras(byte[] image, byte[] template, ApeActStruct s, PatchState into)
+        {
+            int at = ApeAct.Locate(image, s);
+            into.SilentFixByApe = at >= 0 && ApeAct.GetFlag(image, at, s, "silent_fix_by_ape");
+            if (at < 0) { image = template; at = ApeAct.Locate(image, s); }
+            if (at < 0) return;
+            System.Text.StringBuilder raw = new System.Text.StringBuilder();
+            for (int i = at + s.FieldAt("warning"); i < at + s.Size && image[i] != 0; i++) raw.Append((char)image[i]);
+            into.MotorMessageRaw = raw.ToString();
+            into.MotorMessage = DieselReport.FromFile(into.MotorMessageRaw);
+        }
     }
 
     /// <summary>One of torpedo faults' groups, as the player sees it.</summary>
@@ -232,14 +279,21 @@ namespace ApePatcher
             Require(image, m.FeatureFlagsStruct);
             PutFlag(image, m.FeatureFlagsStruct, "depth_stress", d.DepthApplied);
             PutFlag(image, m.FeatureFlagsStruct, "torpedo_faults", d.TorpedoFaultsApplied);
-            if (d.DepthApplied) DepthStress.Write(image, m.DepthStressStruct, d);
+            if (d.DepthApplied)
+            {
+                DepthStress.Write(image, m.DepthStressStruct, d);
+                DepthStress.WriteExtras(image, m.DepthExtrasStruct, d);
+            }
             if (d.TorpedoFaultsApplied) TorpedoFaults.Write(image, m.TorpedoFaultsStruct, d);
+            if (d.HydrophonesApplied) Hydrophones.Write(image, m.HydrophonesStruct, d);
             return image;
         }
 
         /// <summary>Reads which features are on in a deployed ape.act; null when
         /// there is none, and then none is. An ape.act without readable flags is
-        /// one from v1.15 or earlier, which had depth stress only.</summary>
+        /// one from v1.15 or earlier, which had depth stress only. Real hydrophones'
+        /// switch isn't a flag here but in its own struct (Hydrophones.Read), so that
+        /// this one stays as v1.16 has it.</summary>
         public static void ReadFlags(byte[] image, ApeActStruct s, PatchState into)
         {
             int at = Locate(image, s);

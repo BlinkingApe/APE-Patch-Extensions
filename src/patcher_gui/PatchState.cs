@@ -65,6 +65,22 @@ namespace ApePatcher
         public double BandLo = 0.15;   // fraction of one engine, per event
         public double BandHi = 0.55;
 
+        // The diesel report (gui-patcher ticket 16): the player's own text, or empty
+        // for APE's default. DieselMessageAsRead is what the window opened with. A text
+        // the player hasn't touched is never refused: the game already has it.
+        public string DieselMessage = "";
+        public string DieselMessageAsRead = "";
+
+        /// <summary>What is wrong with the message, or null.</summary>
+        public string DieselMessageProblem
+        {
+            get
+            {
+                return string.Equals(DieselMessage, DieselMessageAsRead, StringComparison.Ordinal)
+                    ? null : DieselReport.Problem(DieselMessage);
+            }
+        }
+
         // Crush time (depth-pressure-stress ticket 16): nominal whole seconds a U-boat
         // at full hull survives below crush depth. One value for every class. Stock's
         // crush damage is a hull-scaled ramp (ADR-0011), so real survival runs from
@@ -112,7 +128,36 @@ namespace ApePatcher
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;
 
-        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's other runtime
+        // The flooding warning (ticket 37): the player's own text, or empty for APE's
+        // default, by the diesel report's rules. MotorMessageRaw is the text as
+        // ape.act held it on opening, so that one left alone stays byte for byte.
+        public string MotorMessage = "";
+        public string MotorMessageRaw = "";
+
+        // APE switched Stiebler's Silent Running Fix off. Read from ape.act and worked
+        // out anew by PatchSession.Plan; nothing in the window sets it.
+        public bool SilentFixByApe;
+
+        public bool MotorMessageEdited
+        {
+            get
+            {
+                return !string.Equals(MotorMessage, DieselReport.FromFile(MotorMessageRaw),
+                    StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>What is wrong with the warning, or null. At motor damage 0 there is
+        /// no warning, and the text can't be edited.</summary>
+        public string MotorMessageProblem
+        {
+            get
+            {
+                return MotorDamage > 0 && MotorMessageEdited ? DieselReport.Problem(MotorMessage) : null;
+            }
+        }
+
+        // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's second runtime
         // feature. Off by default. Shown through TorpedoFaults.Groups (ApeAct.cs).
         public const double TorpedoRateMin = 0.1, TorpedoRateMax = 3.0;   // x every chance
 
@@ -120,6 +165,10 @@ namespace ApePatcher
         public double TorpedoRate = 1.0;
         public bool TorpedoCourse = true, TorpedoDepth = true, TorpedoPistol = true,
                     TorpedoPattern = true, TorpedoPropulsion = true;
+
+        // Real hydrophones: ape.act's third runtime feature. Off by default.
+        public bool HydrophonesApplied;
+        public bool HydrophonesNotepad;   // the game's notepad at the hydrophone stays
 
         static bool In(double v, double lo, double hi) { return v >= lo && v <= hi; }
 
@@ -247,6 +296,6 @@ namespace ApePatcher
             }
         }
 
-        public bool DieselValid { get { return BandValid && RateValid; } }
+        public bool DieselValid { get { return BandValid && RateValid && DieselMessageProblem == null; } }
     }
 }

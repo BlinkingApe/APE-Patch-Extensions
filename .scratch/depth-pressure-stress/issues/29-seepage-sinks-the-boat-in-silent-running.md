@@ -62,3 +62,10 @@ slowly flooding and sinking, is the intended result, so the options (a)-(d) are 
 
 The PRD story 8 wording ("depth stress alone never drowns the room's crew and sinks me")
 still holds for a crew that is pumping. With pumps off, the player owns the risk.
+
+## Later (2027-01-01): option (d) decided the other way
+
+Option (d), ruled out above on 2026-11-25, is now built: applying depth stress switches
+Stiebler's Silent Running Fix off, and taking depth stress out switches it on again if APE had
+switched it off. The rest of the answer stands. See
+[ticket 37](37-own-flooding-warning-and-silent-running-fix.md).

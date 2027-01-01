@@ -138,8 +138,10 @@ namespace ApePatcher
         public const string DieselPatchId = "diesel-damage";
         public const string ContactPromptPatchId = "no-contact-prompt";
         public const string DepthStressStructId = "depth-stress";
+        public const string DepthExtrasStructId = "depth-stress-extras";
         public const string FeatureFlagsStructId = "feature-flags";
         public const string TorpedoFaultsStructId = "torpedo-faults";
+        public const string HydrophonesStructId = "hydrophones";
 
         public int Schema;
         public int FlagTableOffset;
@@ -152,6 +154,10 @@ namespace ApePatcher
         /// manifest records none.</summary>
         public ApeActStruct DepthStressStruct;
 
+        /// <summary>Depth stress's flooding warning and its note about Stiebler's
+        /// Silent Running Fix; null when the manifest records none.</summary>
+        public ApeActStruct DepthExtrasStruct;
+
         /// <summary>Which runtime features are on in ape.act; null when the
         /// manifest records none.</summary>
         public ApeActStruct FeatureFlagsStruct;
@@ -159,6 +165,10 @@ namespace ApePatcher
         /// <summary>Torpedo faults' settings struct in ape.act; null when the
         /// manifest records none.</summary>
         public ApeActStruct TorpedoFaultsStruct;
+
+        /// <summary>Real hydrophones' settings struct in ape.act; null when the
+        /// manifest records none.</summary>
+        public ApeActStruct HydrophonesStruct;
 
         public Patch Patch(string id)
         {
@@ -226,8 +236,10 @@ namespace ApePatcher
                 {
                     ApeActStruct st = ReadApeActStruct(Json.Obj(so));
                     if (st.Id == DepthStressStructId) m.DepthStressStruct = st;
+                    if (st.Id == DepthExtrasStructId) m.DepthExtrasStruct = st;
                     if (st.Id == FeatureFlagsStructId) m.FeatureFlagsStruct = st;
                     if (st.Id == TorpedoFaultsStructId) m.TorpedoFaultsStruct = st;
+                    if (st.Id == HydrophonesStructId) m.HydrophonesStruct = st;
                 }
             return m;
         }
@@ -244,7 +256,7 @@ namespace ApePatcher
             {
                 Dictionary<string, object> f = Json.Obj(fo);
                 string type = Json.Str(f, "type");
-                if (type != "f32" && type != "u32")
+                if (type != "f32" && type != "u32" && type != "chars")
                     throw new PatchException("The manifest's ape.act struct " + st.Id
                         + " has a field that is neither f32 nor u32.");
                 st.Fields[Json.Str(f, "id")] = Json.Int(f, "at");

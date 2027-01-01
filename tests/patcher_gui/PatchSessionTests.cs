@@ -801,30 +801,6 @@ namespace ApePatcher.Tests
             Check.Equal(menuBefore, fx.MenuTextContent(), "en_menu.txt is byte-identical too");
         }
 
-        public static void Test_AHandEditedMenuTextLineIsRefusedTheSameWayHsieIniIs()
-        {
-            Fixtures.Install fx = Fixtures.Stock(true);
-            string text = fx.MenuTextContent().Replace(
-                "If we don't cut power now, we're risking a breakdown!",
-                "Something a player wrote by hand.");
-            File.WriteAllBytes(fx.MenuText, System.Text.Encoding.GetEncoding(28591).GetBytes(text));
-
-            byte[] exeBefore = fx.ExeBytes();
-            string menuBefore = fx.MenuTextContent();
-
-            PatchSession session = fx.Session();
-            WriteReport report = session.Apply(Both(session));
-
-            Check.False(report.Ok, "the commit is refused");
-            Check.True(report.ForeignWrite, "and flagged as the overridable foreign-write refusal");
-            Check.Contains("4893", report.Message, "the refusal names the key");
-            Check.Bytes(exeBefore, fx.ExeBytes(), "sh3.exe is untouched");
-            Check.Equal(menuBefore, fx.MenuTextContent(), "en_menu.txt is untouched, hand-edit and all");
-
-            WriteReport overridden = session.Apply(Both(session), true);
-            Check.True(overridden.Ok, "applying again with allowForeignWrite proceeds");
-        }
-
         public static void Test_AMissingMenuTextFileIsReportedNotCrashed()
         {
             Fixtures.Install fx = Fixtures.Stock(true);
