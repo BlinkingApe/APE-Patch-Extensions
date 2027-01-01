@@ -81,6 +81,16 @@ warning while Motor damage is 0. This text is kept in `ape.act`, not in `en_menu
 reinstalling the game's menu files doesn't lose it. Unchecking depth stress resets it, like
 the other depth stress values.
 
+## Torpedo faults in pictures
+
+![Six ways a torpedo goes astray, seen from above](images/torpedo-paths.svg)
+
+![Six ways a torpedo runs at the wrong depth, seen from the side](images/torpedo-depths.svg)
+
+![How many of 100 well-aimed torpedoes fail, by type, pistol and period](images/torpedo-how-often.svg)
+
+![The main faults and how often they strike, in three periods of the war](images/torpedo-main-faults.svg)
+
 ## Download
 
 Pre-built patcher binaries are published under this repo's

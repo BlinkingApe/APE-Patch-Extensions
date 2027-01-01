@@ -41,6 +41,13 @@ def svg(name, h, parts):
     s = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" '
          f'font-family="Segoe UI, DejaVu Sans, Arial, sans-serif">{"".join(parts)}</svg>')
     (OUT / f"{name}.svg").write_text(s + "\n", encoding="utf-8", newline="\n")
+    # For README.md: on white with a margin, or the dark text is lost in GitHub's dark mode.
+    m = 16
+    box = f'viewBox="0 0 {W} {h}" width="{W}" height="{h}"'
+    wide = f'viewBox="{-m} {-m} {W + 2 * m} {h + 2 * m}" width="{W + 2 * m}" height="{h + 2 * m}"'
+    white = f'<rect x="{-m}" y="{-m}" width="{W + 2 * m}" height="{h + 2 * m}" fill="#ffffff"/>'
+    s = s.replace(box, wide, 1).replace("sans-serif\">", "sans-serif\">" + white, 1)
+    (OUT.parent / "images" / f"{name}.svg").write_text(s + "\n", encoding="utf-8", newline="\n")
 
 
 # ---- the Expected Failure Rate: a square hit, calm, outside winter, normal depth setting
