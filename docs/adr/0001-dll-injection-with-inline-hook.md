@@ -30,6 +30,12 @@
 > lock shared with torpedo faults keeps the two from changing code at the same time. Nothing
 > is written on disk. The places are in `docs/re-notes/14-real-hydrophones-places.md`.
 
+> **Status note (2027-01-01): a second exception to "APE never writes h.sie's flag table", on disk.**
+> The patcher switches Stiebler's Silent Running Fix off in `sh3.exe` when depth stress is applied,
+> and on again when depth stress is taken out, if APE had switched it off. Its switch is in
+> Stiebler's own table, not h.sie's. `ape.act` does nothing about it in the running game. See
+> `.scratch/depth-pressure-stress/issues/37-own-flooding-warning-and-silent-running-fix.md`.
+
 APE needs to change existing game behavior (starting with crush-depth damage) at runtime. Considered a static binary patch to a target function's own bytes, an inline hook that replaces a target function via a trampoline (MinHook), and running APE's own logic in-process alongside the game while only reading/writing game memory (trainer-style, but in-process).
 
 Chose **DLL injection plus an in-module loop that only reads and writes game memory** — APE does not hook, replace, or route through any stock SH3 function. `ape.act` is loaded by `sh3.exe`'s own `*.act` folder scan (ADR-0002's 2026-11-25 note); its `DllMain` spawns a background loop thread that resolves live values and applies effects by writing memory directly. This follows the convention experienced developers in this space learned the hard way: never patch, route through, or otherwise interact with stock SH3 functions — write your own that live alongside. It also proved *necessary* here: two RE sessions showed OAE has no crush-depth-specific function to hook (pressure damage is synthesized as a generic impact through the shared collision solver), so there was no clean inline-hook seam to take.

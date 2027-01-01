@@ -18,7 +18,10 @@ namespace depth_stress {
 
 Constants g_constants = kDefaultConstants;
 
+Extras g_extras = kDefaultExtras;
+
 Constants read_deployed_constants() { return read_deployed(g_constants); }
+Extras read_deployed_extras() { return read_deployed(g_extras); }
 
 }  // namespace depth_stress
 }  // namespace ape

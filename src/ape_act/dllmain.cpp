@@ -31,6 +31,7 @@
 #include "ape_act/torpedo_faults.hpp"
 #include "core/log.hpp"
 #include "mods/depth_stress/constants.hpp"
+#include "mods/depth_stress/extras.hpp"
 #include "mods/depth_stress/step.hpp"
 #include "mods/depth_stress/warning.hpp"
 
@@ -53,6 +54,7 @@ ape::FeatureFlags g_features{};
 const char* g_features_rejected = "not loaded";
 ape::hydrophones::Settings g_hydrophones{};
 ds::Constants g_loaded{};
+ds::Extras g_loaded_extras{};  // the game reads the warning from here
 ds::Verdict g_verdict{false, "not loaded"};
 
 void log_constants(ape::Logger& log, const ds::Constants& c) {
@@ -200,7 +202,7 @@ class FloodingWarning {
  private:
   static std::uint32_t text_address() {
     return static_cast<std::uint32_t>(
-        reinterpret_cast<std::uintptr_t>(ds::kWarningText));
+        reinterpret_cast<std::uintptr_t>(ds::warning_text(g_loaded_extras)));
   }
 
   void restore(const char* how, DWORD waited_ms) {
@@ -389,6 +391,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
       g_features_rejected = ape::rejected(g_features);
       g_hydrophones = ape::hydrophones::read_deployed_settings();
       g_loaded = ds::read_deployed_constants();
+      g_loaded_extras = ds::read_deployed_extras();
       g_verdict = ds::verify(g_loaded);
       const HANDLE thread =
           CreateThread(nullptr, 0, features_thread, module, 0, nullptr);

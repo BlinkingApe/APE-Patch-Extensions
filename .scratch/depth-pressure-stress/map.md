@@ -252,6 +252,8 @@ write target is unlocated is not specified.
 
 - [Motor-room flooding warning: how, when, what text?](issues/34-motor-room-flooding-warning.md) — borrow the stock report (swap the band string pointer, clear compartment 4's latch, restore); telegraph ≠ stop, any water, threshold − 5 points, once per crossing (5-point hysteresis), off with damage amount 0; build is ticket `35`.
 
+- [The player's own flooding warning, and Stiebler's Silent Running Fix](issues/37-own-flooding-warning-and-silent-running-fix.md) — the warning's text is the player's to write, kept in `ape.act` in a struct of its own; the patcher switches the Silent Running Fix off with depth stress and on again without it, if APE had switched it off (reverses option (d) of ticket `29`). Built, in-game runs pending.
+
 ## Not yet specified
 
 - **Which APE version ships this, and on what `ape.act` footing.** Every effect here

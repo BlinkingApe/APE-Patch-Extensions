@@ -51,6 +51,10 @@ namespace ApePatcher
         /// <summary>sh3.exe's clock cave, for the depth stress clock fix (ticket 36).</summary>
         public ClockCaveInfo ClockCave = new ClockCaveInfo();
 
+        /// <summary>Stiebler's Silent Running Fix, which depth stress replaces
+        /// (ticket 37).</summary>
+        public SilentFixState SilentFix = SilentFixState.NotThere;
+
         readonly Dictionary<string, bool> available = new Dictionary<string, bool>(StringComparer.Ordinal);
         readonly Dictionary<string, bool> applied = new Dictionary<string, bool>(StringComparer.Ordinal);
 
@@ -126,6 +130,13 @@ namespace ApePatcher
         public bool Restore;
     }
 
+    /// <summary>The switch of Stiebler's Silent Running Fix in sh3.exe: off with
+    /// depth stress, on again when Restore is set (ticket 37).</summary>
+    public class SilentFixWrite
+    {
+        public bool Restore;
+    }
+
     /// <summary>The runtime features' one file: ape.act deployed with the desired
     /// flags and values, or deleted (ADR-0006).</summary>
     public class ApeActWrite
@@ -148,6 +159,7 @@ namespace ApePatcher
         public List<ZonWrite> ZonWrites = new List<ZonWrite>();
         public ZonesCfgWrite Zones;   // null when Zones.cfg stays as it is
         public ClockCaveWrite Clock;  // null when the clock cave stays as it is
+        public SilentFixWrite SilentFix;   // null when that switch stays as it is
         public ApeActWrite ApeAct;    // null when ape.act stays as it is
 
         public bool Touches(string patchId)
@@ -155,9 +167,10 @@ namespace ApePatcher
             if (patchId == CrushTime.PatchId) return ZonWrites.Count > 0;
             if (patchId == MotorZoneFix.PatchId) return Zones != null;
             if (patchId == ClockCave.PatchId) return Clock != null;
-            // h.sie's clock cave goes in and out with depth stress (ticket 36).
+            // h.sie's clock cave goes in and out with depth stress (ticket 36), and
+            // Stiebler's Silent Running Fix the other way round (ticket 37).
             if (patchId == DepthStress.PatchId)
-                return Clock != null || (ApeAct != null && ApeAct.DepthStress);
+                return Clock != null || SilentFix != null || (ApeAct != null && ApeAct.DepthStress);
             if (patchId == TorpedoFaults.PatchId) return ApeAct != null && ApeAct.TorpedoFaults;
             if (patchId == Hydrophones.PatchId) return ApeAct != null && ApeAct.Hydrophones;
             foreach (PlannedWrite w in Writes)
@@ -183,7 +196,7 @@ namespace ApePatcher
             get
             {
                 return Writes.Count == 0 && ZonWrites.Count == 0 && Zones == null && Clock == null
-                    && ApeAct == null;
+                    && SilentFix == null && ApeAct == null;
             }
         }
     }
@@ -314,6 +327,7 @@ namespace ApePatcher
             Install.Supported = true;
             Install.DieselFlagOn = ReadFlag(manifest.Patch(Manifest.DieselPatchId).FlagIndex);
             Install.HsieHydrophoneFixOn = ReadFlag(Hydrophones.HsieFixFlag);
+            Install.SilentFix = SilentRunningFix.Classify(exe);
             Install.HasNsap = File.Exists(Path.Combine(dir, Hydrophones.NsapFile));
             Install.HasUbootHydrophones = File.Exists(Path.Combine(dir, Hydrophones.UbootHydrophonesFile));
             foreach (string name in Hydrophones.SeparateModFiles)
@@ -515,6 +529,7 @@ namespace ApePatcher
             // marker doesn't check out is never read.
             if (!DepthStress.Read(apeAct, manifest.DepthStressStruct, Current))
                 DepthStress.Read(apeActTemplate, manifest.DepthStressStruct, Current);
+            DepthStress.ReadExtras(apeAct, apeActTemplate, manifest.DepthExtrasStruct, Current);
             if (!TorpedoFaults.Read(apeAct, manifest.TorpedoFaultsStruct, Current))
                 TorpedoFaults.Read(apeActTemplate, manifest.TorpedoFaultsStruct, Current);
 
@@ -638,6 +653,7 @@ namespace ApePatcher
             PlanZons(plan, desired);
             PlanZonesFix(plan, desired);
             PlanClockCave(plan, desired);
+            PlanSilentFix(plan, desired);
             PlanApeAct(plan, desired);
             return plan;
         }
@@ -679,12 +695,31 @@ namespace ApePatcher
             }
         }
 
+        /// <summary>Stiebler's Silent Running Fix goes off whenever depth stress is
+        /// wanted and it is on, also when the player switched it on again since. It
+        /// comes back with depth stress gone, if APE had switched it off and it still
+        /// is off.</summary>
+        void PlanSilentFix(WritePlan plan, PatchState desired)
+        {
+            if (desired.DepthApplied && Install.SilentFix == SilentFixState.On)
+                plan.SilentFix = new SilentFixWrite();
+            else if (!desired.DepthApplied && Current.SilentFixByApe && Install.SilentFix == SilentFixState.Off)
+            {
+                plan.SilentFix = new SilentFixWrite();
+                plan.SilentFix.Restore = true;
+            }
+        }
+
         /// <summary>The runtime features' write: the template with the desired flags
         /// and values when any is wanted, unless the deployed file already holds
         /// exactly that; a delete when none is and ape.act is there.</summary>
         void PlanApeAct(WritePlan plan, PatchState desired)
         {
             ApeActWrite w = new ApeActWrite();
+            // ape.act keeps the note of who switched the Silent Running Fix off.
+            desired = desired.Clone();
+            desired.SilentFixByApe = desired.DepthApplied
+                && (Current.SilentFixByApe || plan.SilentFix != null);
             // Until shown otherwise, the write is about every feature that is on
             // now or will be.
             w.DepthStress = desired.DepthApplied || Current.DepthApplied;
@@ -718,7 +753,8 @@ namespace ApePatcher
             // isn't part of the change. An older build's is replaced for all.
             if (apeAct == null || !Same(apeAct, ApeAct.Build(apeActTemplate, manifest, Current))) return;
             w.DepthStress = desired.DepthApplied != Current.DepthApplied
-                || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct);
+                || !SameStruct(apeAct, w.NewBytes, manifest.DepthStressStruct)
+                || !SameStruct(apeAct, w.NewBytes, manifest.DepthExtrasStruct);
             w.TorpedoFaults = desired.TorpedoFaultsApplied != Current.TorpedoFaultsApplied
                 || !SameStruct(apeAct, w.NewBytes, manifest.TorpedoFaultsStruct);
             w.Hydrophones = !SameStruct(apeAct, w.NewBytes, manifest.HydrophonesStruct);
@@ -926,6 +962,11 @@ namespace ApePatcher
                 return report;
             }
 
+            if (desired.DepthApplied && desired.MotorMessageProblem != null)
+            {
+                report.Message = "APE refused to write: " + desired.MotorMessageProblem;
+                return report;
+            }
             if (desired.TorpedoFaultsApplied && !desired.TorpedoRateValid)
             {
                 report.Message = "APE refused to write: the torpedo fault rate must be from "
@@ -1000,6 +1041,14 @@ namespace ApePatcher
                 exeChanged = true;
                 report.SitesWritten.Add(Sh3ExeName + (plan.Clock.Restore
                     ? " clock store restored" : " clock-mirror cave"));
+            }
+            if (plan.SilentFix != null)
+            {
+                newExe[SilentRunningFix.SwitchOffset] = plan.SilentFix.Restore
+                    ? SilentRunningFix.OnByte : SilentRunningFix.OffByte;
+                exeChanged = true;
+                report.SitesWritten.Add(Sh3ExeName + " " + SilentRunningFix.Name
+                    + (plan.SilentFix.Restore ? " on" : " off"));
             }
             foreach (ZonWrite z in plan.ZonWrites)
                 report.SitesWritten.Add(z.Boat.RelativePath + " CrashSpeed");
@@ -1222,6 +1271,8 @@ namespace ApePatcher
                 if (plan.ApeAct != null && plan.ApeAct.DepthStress) what.Add(DescribeApeAct(plan, desired.DepthApplied));
                 if (plan.Clock != null)
                     what.Add(Sh3ExeName + (plan.Clock.Restore ? " clock code removed" : " clock code added"));
+                if (plan.SilentFix != null)
+                    what.Add(SilentRunningFix.Name + (plan.SilentFix.Restore ? " on again" : " off"));
                 parts.Add(DepthStress.PatchName + " (" + string.Join(", ", what.ToArray()) + ")");
             }
             if (plan.Touches(TorpedoFaults.PatchId))

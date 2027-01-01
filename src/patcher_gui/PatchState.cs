@@ -128,6 +128,35 @@ namespace ApePatcher
         public double MotorDamage = 10;
         public double HullMult1 = 1.25, HullMult2 = 1.5;
 
+        // The flooding warning (ticket 37): the player's own text, or empty for APE's
+        // default, by the diesel report's rules. MotorMessageRaw is the text as
+        // ape.act held it on opening, so that one left alone stays byte for byte.
+        public string MotorMessage = "";
+        public string MotorMessageRaw = "";
+
+        // APE switched Stiebler's Silent Running Fix off. Read from ape.act and worked
+        // out anew by PatchSession.Plan; nothing in the window sets it.
+        public bool SilentFixByApe;
+
+        public bool MotorMessageEdited
+        {
+            get
+            {
+                return !string.Equals(MotorMessage, DieselReport.FromFile(MotorMessageRaw),
+                    StringComparison.Ordinal);
+            }
+        }
+
+        /// <summary>What is wrong with the warning, or null. At motor damage 0 there is
+        /// no warning, and the text can't be edited.</summary>
+        public string MotorMessageProblem
+        {
+            get
+            {
+                return MotorDamage > 0 && MotorMessageEdited ? DieselReport.Problem(MotorMessage) : null;
+            }
+        }
+
         // Torpedo faults (.scratch/torpedo-faults/PRD.md): ape.act's second runtime
         // feature. Off by default. Shown through TorpedoFaults.Groups (ApeAct.cs).
         public const double TorpedoRateMin = 0.1, TorpedoRateMax = 3.0;   // x every chance

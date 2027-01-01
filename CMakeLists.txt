@@ -45,6 +45,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 # binary link it.
 add_library(depth_stress_core STATIC
   src/mods/depth_stress/constants.cpp
+  src/mods/depth_stress/extras.cpp
   src/mods/depth_stress/step.cpp
   src/mods/depth_stress/warning.cpp
 )

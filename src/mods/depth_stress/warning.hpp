@@ -17,11 +17,9 @@
 namespace ape {
 namespace depth_stress {
 
-// What the chief says. English only. It is stock's report text, so it goes
+// What the chief says is in extras.hpp. It is stock's report text, so it goes
 // through sprintf as a format string: it must never contain '%'. The report
 // buffer holds at most 0x130 bytes. The game prefixes "CE: " itself.
-constexpr char kWarningText[] =
-    "Water in the motor room, sir! Pump it out or stop the motors!";
 
 // The warning level sits this far below the flooding threshold, never under
 // the floor; it re-arms this far below the warning level.

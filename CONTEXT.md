@@ -41,8 +41,12 @@ Damage APE adds to both electric engines, at a steady rate per game-second, whil
 _Avoid_: "electrical engine damage" (damage is stock's, from hits); "electric-engine wear" (the superseded random-hit model)
 
 **flooding warning**:
-The chief engineer's message "Water in the motor room, sir! Pump it out or stop the motors!", spoken once when the electric engine room's water reaches 5 points below the player's flooding threshold (15 % by default) while the machine telegraph is not at stop. APE borrows stock's own flooding report for it and puts the original text back. Off when motor damage is 0. See ticket 35.
+The chief engineer's message, spoken once when the electric engine room's water reaches 5 points below the player's flooding threshold (15 % by default) while the machine telegraph is not at stop. APE borrows stock's own flooding report for it and puts the original text back. The player may write it in their own language; APE's default is "Water in the motor room, sir! Pump it out or stop the motors!" Off when motor damage is 0. Shown to players as "Message in the game", like the **diesel report**. See tickets 35 and 37.
 _Avoid_: "alarm" (stock's "We have flooding, sir!" is the report it borrows)
+
+**Silent Running Fix**:
+Stiebler's fix that makes a boat sink slowly in silent running below 100 m, by pulling the ordered depth down instead of letting in water. **Seepage** replaces it with real water, and with both on the boat sinks faster, so APE switches it off with depth stress, and on again without it if APE had switched it off. OAE ships it on, GWX-KC off. See ticket 37.
+_Avoid_: "h.sie's" (it is Stiebler's); "silent running" for the fix (that is the boat's state, with the pumps off)
 
 **diesel report**:
 The one line the crew says after a diesel has taken damage. The player may write it in their own language; whatever text the install already has counts as theirs, and stays when diesel damage is taken out. APE's default is "Diesel trouble, Kaleun - normal wear and tear." Shown to players as "Message in the game".

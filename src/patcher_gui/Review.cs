@@ -45,7 +45,7 @@ namespace ApePatcher
 
         /// <summary>Shown under the groups when something will.</summary>
         public string Footnote =
-            "Nothing else is touched, including any hsieOptions choices.";
+            "Nothing else is touched, including your other hsieOptions choices.";
 
         public bool Empty { get { return Groups.Count == 0; } }
 
@@ -182,6 +182,9 @@ namespace ApePatcher
             {
                 g.Lines.Add(new ReviewLine("Depth stress is taken out. Deep water costs a boat "
                     + "nothing until it reaches crush depth, as stock has it.", false));
+                if (plan.SilentFix != null)
+                    g.Lines.Add(new ReviewLine("Stiebler's Silent Running Fix, which APE had switched "
+                        + "off, is switched on again.", false));
                 g.Lines.Add(new ReviewLine(DepthStress.LaunchNote, false));
                 return g;
             }
@@ -205,7 +208,14 @@ namespace ApePatcher
                 g.Lines.Add(new ReviewLine("Leakage fills the electric engine room, and never past "
                     + "80% full. The electric engine room must be crewed for its water to be "
                     + "pumped.", false));
+            if (plan.SilentFix != null)
+                g.Lines.Add(new ReviewLine("Stiebler's Silent Running Fix is switched off: depth stress "
+                    + "replaces it, and with both on the boat would sink faster in silent "
+                    + "running. It comes back when you take depth stress out.", false));
             g.Lines.Add(new ReviewLine(Motor(d), false));
+            if (d.MotorDamage > 0)
+                g.Lines.Add(new ReviewLine("At " + Fmt.F1(DepthStress.WarningLevel(d)) + "% the chief "
+                    + "engineer warns you once: \u201c" + MotorMessage(d) + "\u201d", false));
             if (d.MotorDamage > 0)
                 g.Lines.Add(new ReviewLine("Ordering stop protects the motors. Motor damage never "
                     + "takes a motor past 90%, so the crew can always repair it.", false));
@@ -215,6 +225,12 @@ namespace ApePatcher
                     + "will do nothing.", true));
             g.Lines.Add(new ReviewLine(DepthStress.LaunchNote, false));
             return g;
+        }
+
+        static string MotorMessage(PatchState d)
+        {
+            string text = d.MotorMessage.Trim();
+            return text.Length == 0 ? DepthStress.DefaultMessage : text;
         }
 
         static bool NeutralTier(double mult, double leak)
