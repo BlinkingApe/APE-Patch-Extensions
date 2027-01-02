@@ -7,11 +7,11 @@
 
 namespace hy = ape::hydrophones;
 
-TEST_CASE("as built, real hydrophones are off, with no notepad and no detailed log") {
+TEST_CASE("as built, real hydrophones are off, with the beat chart and no detailed log") {
   const hy::Settings s = hy::kDefaultSettings;
   CHECK(hy::rejected(s) == nullptr);
   CHECK(s.on == 0);
-  CHECK(s.notepad == 0);
+  CHECK(s.notepad == hy::kChart);
   CHECK(s.log == 0);
 }
 

@@ -76,6 +76,14 @@ _Avoid_: "log" (that is `ape_act.log`)
 The feature that decides how far the player's own boat hears, at the wheel and through the crew. Shown to players under this name. A separate mod of the same name exists (`real-hydrophones.act`); APE stands aside for it.
 _Avoid_: "Hydrophone Fix" (h.sie's, a different thing)
 
+**Beat chart**:
+The pull-down sheet at the hydrophone station that gives a ship's speed by its propeller beats, with one table for merchants and one for warships. It takes the place of the game's notepad, and is part of Real Hydrophones. There is a sheet for OAE's propeller recordings and one for GWX-KC's, each with its own figures and way of counting; other games get none.
+_Avoid_: "notepad" (the game's own)
+
+**Real High Tones**:
+The high tones of real ships that the volume knob, turned right, adds to the propellers' sounds at the hydrophone station. Nothing is filtered out. Part of Real Hydrophones, with tracks for OAE's propeller recordings and for GWX-KC's; in KC's every fourth beat is heavier, the one its beat chart counts. Other games get none.
+_Avoid_: "3 kHz filter", "hiss"
+
 **Set**:
 One of the boat's listening devices: GHG, KDB or Balkongerät.
 _Avoid_: "sensor" for players (the game's word for sets, radar and lookouts alike)

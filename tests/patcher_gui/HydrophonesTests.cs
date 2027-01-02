@@ -77,6 +77,7 @@ namespace ApePatcher.Tests
         {
             Check.False(new PatchState().HydrophonesApplied, "off by default");
             Check.False(new PatchState().HydrophonesNotepad, "and the notepad isn't kept");
+            Check.True(new PatchState().HydrophonesChart, "but the beat chart would be there");
             Holds(Fixtures.Stock(true), 0, "a stock install");
         }
 
@@ -326,7 +327,7 @@ namespace ApePatcher.Tests
                     want.HydrophonesNotepad = keep;
                     bool warned;
                     List<string> lines = LinesOf(fx, want, session, out warned);
-                    Check.Equal(12, lines.Count, "twelve lines");
+                    Check.Equal(keep ? 12 : 13, lines.Count, "twelve lines, and one about the beat chart");
                     Check.Equal(has, lines.Contains(nsap), "the project's water");
                     Check.Equal(!has, lines.Contains(waves), "the game's waves");
                     Check.Equal(has, lines.Contains(deeper), "deeper helps against the project's waves");
@@ -334,8 +335,82 @@ namespace ApePatcher.Tests
                     Check.Equal(keep, lines.Contains(kept), "the notepad kept");
                     Check.Equal(!keep, lines.Contains(hidden), "the notepad hidden");
                     Check.False(warned, "no warning");
-                    Check.Equal("Takes effect the next time you start SH3.", lines[11], "and when");
+                    Check.Equal("Takes effect the next time you start SH3.", lines[lines.Count - 1], "and when");
                 }
+        }
+
+        // -- the beat chart ------------------------------------------------------
+
+        public static void Test_ChartNotepadOrNothingIsWrittenAndReadBack()
+        {
+            // The notepad goes first, whatever the chart's box says. 0 is also what
+            // v1.17 wrote without the notepad, so its players get the chart.
+            object[][] cases =
+            {
+                new object[] { true, false, 0u },
+                new object[] { false, false, 2u },
+                new object[] { true, true, 1u },
+                new object[] { false, true, 1u },
+            };
+            foreach (object[] c in cases)
+            {
+                Fixtures.Install fx = Fixtures.Stock(true);
+                PatchSession session = fx.Session();
+                PatchState want = session.Current.Clone();
+                want.HydrophonesApplied = true;
+                want.HydrophonesChart = (bool)c[0];
+                want.HydrophonesNotepad = (bool)c[1];
+                Check.True(session.Apply(want).Ok, "applying");
+                Check.Equal((uint)c[2], Field(fx, fx.Manifest.HydrophonesStruct, "notepad"), "what lies there");
+                PatchSession after = fx.Session();
+                Check.Equal((uint)c[2] == 1u, after.Current.HydrophonesNotepad, "the notepad reads back");
+                Check.Equal((uint)c[2] != 2u, after.Current.HydrophonesChart, "the chart reads back");
+                Check.True(after.Plan(after.Current.Clone()).Empty, "nothing is left to apply");
+            }
+        }
+
+        public static void Test_TheChartIsAnnouncedOnlyForThePropellerSoundItIsMadeFor()
+        {
+            const string there = "In its place there is a pull-down chart that tells a ship's speed by its propeller beats.";
+            foreach (PropellerSounds sounds in new PropellerSounds[] { PropellerSounds.Other, PropellerSounds.Oae, PropellerSounds.Kc })
+                foreach (bool chart in new bool[] { false, true })
+                {
+                    Fixtures.Install fx = Fixtures.Stock(true);
+                    PatchSession session = fx.Session();
+                    Check.Equal(PropellerSounds.Other, session.Install.Propellers, "a stock install has another sound, or none");
+                    session.Install.Propellers = sounds;
+                    bool has = sounds != PropellerSounds.Other;
+                    PatchState want = session.Current.Clone();
+                    want.HydrophonesApplied = true;
+                    want.HydrophonesChart = chart;
+                    bool warned;
+                    List<string> lines = LinesOf(fx, want, session, out warned);
+                    Check.Equal(chart && has, lines.Contains(there), "the chart");
+                    Check.Equal(chart && !has, lines.Contains(Hydrophones.NoChartNote), "or why there is none");
+                    Check.Equal(sounds == PropellerSounds.Oae, lines.Contains(Hydrophones.HighTonesNote), "OAE's high tones, with or without the chart");
+                    Check.Equal(sounds == PropellerSounds.Kc, lines.Contains(Hydrophones.KcHighTonesNote), "KC's, which has no key for the knob");
+                }
+        }
+
+        public static void Test_TheChartsTooltipTellsHowToCountInThisGame()
+        {
+            Check.Contains("count every beat for 15 seconds", Hydrophones.ChartTipFor(PropellerSounds.Oae), "OAE");
+            string kc = Hydrophones.ChartTipFor(PropellerSounds.Kc);
+            Check.Contains("count every fourth beat", kc, "KC");
+            Check.False(kc.Contains("strong beats") || kc.Contains("OAE"), "nothing of OAE's way in KC");
+        }
+
+        public static void Test_AnotherPropellerSoundIsNotTakenForOneWeKnow()
+        {
+            string dir = Fixtures.Stock(true).Dir;
+            Check.Equal(PropellerSounds.Other, Hydrophones.SoundsIn(dir), "no files");
+            Directory.CreateDirectory(Path.Combine(dir, @"data\Sound"));
+            foreach (int[] sizes in new int[][] { new int[] { 162244, 170816 }, new int[] { 191770, 153426 } })
+            {
+                File.WriteAllBytes(Path.Combine(dir, @"data\Sound\Propeller_4_hyd.wav"), new byte[sizes[0]]);
+                File.WriteAllBytes(Path.Combine(dir, @"data\Sound\Propeller_5_hyd.wav"), new byte[sizes[1]]);
+                Check.Equal(PropellerSounds.Other, Hydrophones.SoundsIn(dir), "the same sizes, other sounds");
+            }
         }
 
         public static void Test_HsiesHydrophoneFixGetsAWordOfAdviceAndIsNeverWritten()

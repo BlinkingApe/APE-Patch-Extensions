@@ -63,7 +63,7 @@ namespace ApePatcher.Ui
         NumericUpDown torpedoRate;
 
         // real hydrophones
-        CheckBox hydroOn, hydroNotepad;
+        CheckBox hydroOn, hydroChart, hydroNotepad;
         Label hydroTitle, hydroState, hydroNote;
         Control hydroFields;
 
@@ -448,12 +448,17 @@ namespace ApePatcher.Ui
             foreach (Control c in new Control[] { hydroOn, hydroTitle, hydroState })
                 tips.SetToolTip(c, Hydrophones.Tip);
 
+            hydroChart = new CheckBox();
+            hydroChart.AutoSize = true;
+            hydroChart.Text = Hydrophones.ChartLabel;
+            hydroChart.CheckedChanged += delegate { if (!binding) { desired.HydrophonesChart = hydroChart.Checked; Sync(); } };
             hydroNotepad = new CheckBox();
             hydroNotepad.AutoSize = true;
             hydroNotepad.Text = Hydrophones.NotepadLabel;
             hydroNotepad.CheckedChanged += delegate { if (!binding) { desired.HydrophonesNotepad = hydroNotepad.Checked; Sync(); } };
             tips.SetToolTip(hydroNotepad, Hydrophones.NotepadTip);
-            hydroFields = Fields(new Control[] { hydroNotepad });
+            hydroFields = Fields(new Control[] { hydroChart, hydroNotepad });
+            ((FlowLayoutPanel)hydroFields).FlowDirection = FlowDirection.TopDown;  // two long labels
             column.Controls.Add(hydroFields);
 
             hydroNote = Widgets.Wrapped("", Look.Base, Look.Warn, inner);
@@ -639,6 +644,7 @@ namespace ApePatcher.Ui
             order.AddRange(torpedoGroups);
             order.Add(torpedoRate);
             order.Add(hydroOn);
+            order.Add(hydroChart);
             order.Add(hydroNotepad);
             order.Add(zoneOn);
             order.Add(contactOn);
@@ -937,11 +943,17 @@ namespace ApePatcher.Ui
             hydroTitle.ForeColor = usable ? SystemColors.ControlText : Look.Dim;
             Widgets.SetWrappedText(hydroState, Hydrophones.Status(install, desired), hydroState.Width);
 
+            bool hasChart = install.Propellers != PropellerSounds.Other;
+            hydroChart.Enabled = usable && desired.HydrophonesApplied && !desired.HydrophonesNotepad && hasChart;
+            hydroChart.Checked = desired.HydrophonesChart && !desired.HydrophonesNotepad && hasChart;
+            tips.SetToolTip(hydroChart, Hydrophones.ChartTipFor(install.Propellers));
             hydroNotepad.Enabled = usable && desired.HydrophonesApplied;
             hydroNotepad.Checked = desired.HydrophonesNotepad;
             hydroFields.Visible = supported;
 
             string warning = Hydrophones.Warning(install, desired);
+            if (usable && desired.HydrophonesApplied && !desired.HydrophonesNotepad && !hasChart)
+                warning = (Hydrophones.NoChartNote + "\n" + warning).Trim();
             Widgets.SetWrappedText(hydroNote, warning, hydroNote.Width);
             hydroNote.Visible = warning.Length > 0;
         }

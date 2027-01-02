@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <string>
 
+#include "ape_act/beat_chart.hpp"
 #include "ape_act/code_lock.hpp"
 #include "ape_act/game_root.hpp"
+#include "ape_act/high_tones.hpp"
 
 extern "C" {
 #include "ape_act/hydrophones/game.h"
@@ -87,12 +89,19 @@ void start(Logger& log, const Settings& settings) {
   }
   g_log = &log;
   g_details = settings.log != 0;
-  if (const char* why = game_start(settings.notepad != 0)) {
+  // The chart is the notepad in another dress, so with it the game goes on showing
+  // and hiding its notepad. Its call is turned first: the notepad is never seen.
+  const char* no_chart = settings.notepad == kChart ? beat_chart::start(log) : nullptr;
+  const bool chart = settings.notepad == kChart && !no_chart;
+  if (no_chart) log.logf("[hydrophones] no beat chart: %s", no_chart);
+  if (const char* why = game_start(chart || settings.notepad == kNotepad)) {
+    if (chart) beat_chart::stop();
     log.logf("[hydrophones] not started, nothing was changed: %s", why);
     return;
   }
   log.logf("[hydrophones] started: waits for the first mission. The game's notepad at the hydrophone: %s",
-           settings.notepad ? "kept" : "hidden");
+           chart ? "replaced by the beat chart" : settings.notepad == kNotepad ? "kept" : "hidden");
+  if (const char* why = high_tones::start(log)) log.logf("[hydrophones] no real high tones: %s", why);
 }
 
 }  // namespace hydrophones

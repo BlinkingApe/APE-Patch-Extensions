@@ -42,7 +42,12 @@ APE is a small suite of patches for *Silent Hunter 3* with h.sie/Stiebler hardco
   at 20 m. Where the Night Surface Attack Project (NSAP) is installed, its layer and waves
   count: higher waves obstruct your hearing, so go down to 40 m in storms. Elsewhere the
   game's own waves count. The notepad that shows where ships are is hidden unless you keep
-  it. Enemy hydrophones don't change. It is safe to enable and disable, during patrols or
+  it. In OAE and GWX-KC a pull-down chart takes its place, which tells a ship's speed by
+  its propeller beats. How its figures are worked out: [OAE](https://blinkingape.github.io/APE-Patch-Extensions/oae/),
+  [GWX-KC](https://blinkingape.github.io/APE-Patch-Extensions/kc/). There the volume
+  knob switches Real High Tones: turned right (in OAE with Shift + mouse wheel, in GWX-KC by
+  a click on the right side of the left knob), propellers get the high tones of real ships.
+  Enemy hydrophones don't change. It is safe to enable and disable, during patrols or
   otherwise. Turn off h.sie's Hydrophone Fix: Real Hydrophones replaces it completely.
   Tested in OAE and GWX-KC 2.5 and 2.7.
 - **Starboard motor zone fix** — The GWX damage model, used by OAE and GWX-KC, puts the
@@ -147,7 +152,9 @@ else, generously giving his time to correcting my misconceptions. This module wo
 
 **WonteR** had the original idea for Torpedo Faults and set out its scope.
 
-**Guilherme Machado** made *Uboot Hydrophones*. The idea of Real Hydrophones and several of its figures and formulas come from that mod.
+**Guilherme Machado** made *Uboot Hydrophones*. The idea of Real Hydrophones and several of its figures and formulas come from that mod, including data for the propeller beat chart.
+
+**Ocean Networks Canada** recorded the ships whose high tones you hear in Real High Tones ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), by way of the data set [VTUAD](https://zenodo.org/records/23773305) by Yuan, Wang and Li). Changed by us: only the high tones are kept, and they follow the game's propeller beat.
 
 **Toyota** suggested the diesel message in your own language.
 
@@ -165,4 +172,5 @@ redistribute `sh3.exe` itself — the patcher edits your own copy in place.
 
 APE's own code is licensed under the [MIT License](LICENSE). Vendored
 third-party libraries under `third_party/` (MinHook, doctest) keep their own
-licenses (both MIT).
+licenses (both MIT). The high tones in `data/sounds/` come from **Ocean Networks
+Canada** and are licensed CC BY 4.0: [`data/sounds/LICENSE.txt`](data/sounds/LICENSE.txt).

@@ -1,0 +1,5 @@
+// Made by tools/make_high_tones.py. Their licence: data/sounds/LICENSE.txt.
+HIGH_TONES_4 RCDATA "data/sounds/high-tones-4.raw"
+HIGH_TONES_5 RCDATA "data/sounds/high-tones-5.raw"
+HIGH_TONES_KC_4 RCDATA "data/sounds/high-tones-kc-4.raw"
+HIGH_TONES_KC_5 RCDATA "data/sounds/high-tones-kc-5.raw"
