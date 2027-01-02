@@ -96,7 +96,7 @@ HYDROPHONES_MAGIC = b"APEHYDR1"
 HYDROPHONES_VERSION = 1
 HYDROPHONES_FIELDS = [
     ("on", 12, "u32", "0 off, 1 on"),
-    ("notepad", 16, "u32", "0 hidden, 1 the game's own"),
+    ("notepad", 16, "u32", "0 the beat chart, 1 the game's own, 2 none"),
     ("log", 20, "u32", "detailed log, for tests: the patcher writes 0"),
 ]
 HYDROPHONES_SIZE = 24

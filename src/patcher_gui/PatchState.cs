@@ -169,6 +169,7 @@ namespace ApePatcher
         // Real hydrophones: ape.act's third runtime feature. Off by default.
         public bool HydrophonesApplied;
         public bool HydrophonesNotepad;   // the game's notepad at the hydrophone stays
+        public bool HydrophonesChart = true;   // the beat chart in its place; the notepad goes first
 
         static bool In(double v, double lo, double hi) { return v >= lo && v <= hi; }
 

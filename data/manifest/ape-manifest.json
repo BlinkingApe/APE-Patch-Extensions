@@ -401,7 +401,7 @@
     "structs": [
       {
         "id": "depth-stress",
-        "offset": 523280,
+        "offset": 535176,
         "size": 40,
         "magic": "4150454450544831",
         "version": 2,
@@ -452,7 +452,7 @@
       },
       {
         "id": "depth-stress-extras",
-        "offset": 523320,
+        "offset": 535216,
         "size": 260,
         "magic": "4150454450545831",
         "version": 1,
@@ -473,7 +473,7 @@
       },
       {
         "id": "feature-flags",
-        "offset": 523580,
+        "offset": 535476,
         "size": 20,
         "magic": "4150454645415431",
         "version": 1,
@@ -494,7 +494,7 @@
       },
       {
         "id": "torpedo-faults",
-        "offset": 523724,
+        "offset": 535572,
         "size": 36,
         "magic": "415045544f525031",
         "version": 1,
@@ -539,7 +539,7 @@
       },
       {
         "id": "hydrophones",
-        "offset": 523696,
+        "offset": 535544,
         "size": 24,
         "magic": "4150454859445231",
         "version": 1,
@@ -554,7 +554,7 @@
             "id": "notepad",
             "at": 16,
             "type": "u32",
-            "note": "0 hidden, 1 the game's own"
+            "note": "0 the beat chart, 1 the game's own, 2 none"
           },
           {
             "id": "log",

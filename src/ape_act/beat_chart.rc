@@ -1,0 +1,3 @@
+// The sheets of the beat chart for OAE and GWX-KC, drawn by tools/make_beat_chart.py.
+BEAT_CHART RCDATA "data/charts/beat-chart.tga"
+BEAT_CHART_KC RCDATA "data/charts/beat-chart-kc.tga"

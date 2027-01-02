@@ -1,0 +1,9 @@
+high-tones-4.raw, high-tones-5.raw, high-tones-kc-4.raw and high-tones-kc-5.raw
+are made from hydrophone recordings of two ships by Ocean Networks Canada
+(data.oceannetworks.ca), 2016, taken from the data set VTUAD by Yuan, Wang and Li,
+https://zenodo.org/records/23773305 (240.wav and 26.wav), licensed CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+
+Changed by us: only the tones from 3 to 9.8 kHz are kept, their own beat is taken
+out and another put on, and they are cut to length (tools/make_high_tones.py).
+The result is under the same licence, CC BY 4.0, and not under APE's MIT License.

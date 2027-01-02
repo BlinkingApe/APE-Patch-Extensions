@@ -39,6 +39,7 @@ namespace ApePatcher
         /// Night Surface Attack Project, and other mods that do the same work.</summary>
         public bool HasNsap;
         public bool HasUbootHydrophones;
+        public PropellerSounds Propellers;   // whose they are, for the beat chart and the high tones
         public List<string> SeparateHydrophones = new List<string>();
 
         /// <summary>Every playable U-boat class found under data/Submarine, for
@@ -329,6 +330,7 @@ namespace ApePatcher
             Install.HsieHydrophoneFixOn = ReadFlag(Hydrophones.HsieFixFlag);
             Install.SilentFix = SilentRunningFix.Classify(exe);
             Install.HasNsap = File.Exists(Path.Combine(dir, Hydrophones.NsapFile));
+            Install.Propellers = Hydrophones.SoundsIn(dir);
             Install.HasUbootHydrophones = File.Exists(Path.Combine(dir, Hydrophones.UbootHydrophonesFile));
             foreach (string name in Hydrophones.SeparateModFiles)
                 if (File.Exists(Path.Combine(dir, name))) Install.SeparateHydrophones.Add(name);

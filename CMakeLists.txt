@@ -116,6 +116,11 @@ target_compile_definitions(hydrophones_core PUBLIC _CRT_SECURE_NO_WARNINGS)
 # on. Depth stress reads game memory, steps and writes, without hooks; torpedo
 # faults and real hydrophones hook the game (ADR-0001's exceptions).
 add_library(ape_act SHARED
+  src/ape_act/beat_chart.cpp
+  src/ape_act/beat_chart.rc
+  src/ape_act/high_tones.cpp
+  src/ape_act/high_tones.rc
+  src/ape_act/propeller_sounds.cpp
   src/ape_act/dllmain.cpp
   src/ape_act/code_scan.cpp
   src/ape_act/depth_stress_constants.cpp
@@ -127,7 +132,10 @@ add_library(ape_act SHARED
   src/ape_act/torpedo_faults.cpp
   src/ape_act/torpedo_faults_settings.cpp
 )
-target_include_directories(ape_act PRIVATE src)
+target_include_directories(ape_act PRIVATE src ${CMAKE_SOURCE_DIR})  # the second for the .rc files
+set_source_files_properties(src/ape_act/beat_chart.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/data/charts/beat-chart.tga;${CMAKE_SOURCE_DIR}/data/charts/beat-chart-kc.tga")
+set_source_files_properties(src/ape_act/high_tones.rc PROPERTIES OBJECT_DEPENDS
+  "${CMAKE_SOURCE_DIR}/data/sounds/high-tones-4.raw;${CMAKE_SOURCE_DIR}/data/sounds/high-tones-5.raw;${CMAKE_SOURCE_DIR}/data/sounds/high-tones-kc-4.raw;${CMAKE_SOURCE_DIR}/data/sounds/high-tones-kc-5.raw")
 target_link_libraries(ape_act PRIVATE depth_stress_core hydrophones_core torpedo_faults_core)
 
 # The Fault Trace names the release. The patcher's source is the one place that has it.
@@ -164,6 +172,10 @@ set_target_properties(ape_act PROPERTIES
 # Seam 1: the pure code, under vendored doctest.
 enable_testing()
 add_executable(ape_tests
+  src/ape_act/propeller_sounds.cpp
+  tests/beat_chart_test.cpp
+  tests/high_tones_test.cpp
+  src/ape_act/high_tones.rc  # the tracks, for their lengths
   tests/depth_stress_test.cpp
   tests/feature_flags_test.cpp
   tests/flooding_warning_test.cpp
@@ -171,7 +183,7 @@ add_executable(ape_tests
   tests/torpedo_faults_test.cpp
 )
 target_link_libraries(ape_tests PRIVATE depth_stress_core hydrophones_core torpedo_faults_core)
-target_include_directories(ape_tests PRIVATE third_party/doctest)
+target_include_directories(ape_tests PRIVATE third_party/doctest ${CMAKE_SOURCE_DIR})
 add_test(NAME ape_tests COMMAND ape_tests)
 
 # Real hydrophones' own tests: C programs, which the separate mod runs as well.

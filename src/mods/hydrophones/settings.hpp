@@ -23,12 +23,17 @@ namespace hydrophones {
 constexpr char kSettingsMagic[8] = {'A', 'P', 'E', 'H', 'Y', 'D', 'R', '1'};
 constexpr std::uint32_t kSettingsVersion = 1;
 
-// 0 = off, anything else = on.
+constexpr std::uint32_t kChart = 0, kNotepad = 1, kNothing = 2;
+
+// For `on` and `log`, 0 = off and anything else = on.
 struct Settings {
   char magic[8];
   std::uint32_t version;
   std::uint32_t on;       // the feature itself
-  std::uint32_t notepad;  // the game's notepad at the hydrophone stays
+  // What lies at the station: 0 the beat chart (or nothing, if the game's propeller
+  // sound isn't the one it is made for), 1 the game's notepad, 2 nothing. v1.17 knew
+  // only 0 and 1, with 0 for nothing.
+  std::uint32_t notepad;
   // The detailed log, for tests: it shows what the crew cannot know. The patcher
   // always writes 0.
   std::uint32_t log;

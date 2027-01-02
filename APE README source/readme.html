@@ -191,7 +191,7 @@
   <div class="titlepage">
     <img class="mascot" src="blinkingape.png">
     <div class="brand"><span class="ape">APE</span> <span class="rest">Patch Extensions</span></div>
-    <div class="version">v1.17</div>
+    <div class="version">v1.18</div>
   </div>
 
   <!-- running header used on all content pages -->
@@ -294,6 +294,34 @@
     <p><strong class="hl">Waves and layer:</strong> with the Night Surface Attack Project (NSAP) in your game, as in OAE and GWX-KC 2.7, its thermal layer and its waves weaken what you hear. The layer usually lies deeper than you go to listen. Without NSAP, as in GWX-KC 2.5, the game's own waves weaken it, at any depth, and there is no layer.</p>
     <p><strong class="hl">Turn off h.sie's Hydrophone Fix:</strong> Real Hydrophones replaces it completely, and without the annoying 10 second delay before hydrophones work.</p>
     <p><strong class="hl">No more notepad:</strong> too gamey and cheaty, it tells you where the ship is, and always appears when the ship is 7.5 km away, which is exploitable. Tick <strong class="hl">Keep the game's notepad</strong> if you want it back.</p>
+    <p><strong class="hl">Propeller beat chart (OAE and GWX-KC):</strong> a German sheet that tells a ship's speed (<em>Gegnerfahrt</em>, in knots) by its propeller beats (<em>Schl&auml;ge</em>). At the hydrophone, pull it down by its tab at the top left. Turn the wheel onto the ship and count at normal game speed: under time compression the clock runs faster, but the sound doesn't. The two games have different propeller sounds, so each has its own sheet and its own way of counting.</p>
+    <p><strong class="hl">In OAE:</strong></p>
+    <ul>
+      <li><strong>Merchants</strong> (<em>Handelsschiffe</em>): count <strong>every</strong> beat for <strong>15</strong> seconds. With the volume knob turned right, beats come in fours: two strong, two weak. Count the fours, multiply by four, and add only the beats you heard of the last, unfinished four.</li>
+      <li><strong>Merchant unknown:</strong> read the column <em>meist</em> (most often). Beside it, <em>9 von 10 Schiffen</em> is the range that holds 9 ships in 10. Both rest on the speeds at which merchants usually sail in the campaign of OAE 1.5.2. There, <em>meist</em> is usually within 1 knot, and 9 times in 10 within 2.5. In other campaigns and single missions it can be further off. 49 beats is the fastest the game plays, so a ship may also be faster. Below 28 beats, an unknown merchant can have any speed.</li>
+      <li><strong>Warships</strong> (<em>Kriegsschiffe</em>): count only the <strong>strong</strong> beats for <strong>30</strong> seconds; better still, count for 60 seconds and halve. With the knob turned right, every fourth strong beat is heavier, which helps to keep count. Then read the column of the kind of ship:
+        <ul>
+          <li><em>Korvette</em> and <em>Fregatte</em>: corvette and frigate. Old battleships (<em>altes Schlachtschiff</em>) read like frigates.</li>
+          <li><em>Geleit-, alter Zerst&ouml;rer</em>: escort destroyers (Hunt, Buckley, Captain) and old destroyers, which have four funnels (Town, Clemson) or are of the V and W class. Fast battleships and fleet carriers read the same.</li>
+          <li><em>Neuer Zerst&ouml;rer</em>: all other destroyers. Most follow <em>meist</em>; a few, such as Tribal and U and V, follow <em>selten</em> (seldom).</li>
+          <li><em>Leichter Kreuzer</em>: light cruiser. Heavy cruisers and escort carriers (<em>Geleittr&auml;ger</em>) differ too much: measure their speed first.</li>
+        </ul></li>
+      <li><strong>How far off for warships</strong>, by calculation over the enemy ships in OAE, from 4 knots to top speed: escort and old destroyers, fast battleships and fleet carriers are 9 times in 10 within 1.5 knots, frigates within 2.5, light cruisers within 3.5. For corvettes and new destroyers it is 10 knots, for old battleships 8, because single classes differ widely from the rest.</li>
+      <li><strong>Speed measured once</strong>, for example by plotting: count the beats, find that speed in the row, and read on in the same column from then on. <strong>If it lies between two columns, keep reading between them.</strong> When the ship speeds up or slows down, you read its new speed at once, 9 times in 10 within 1 knot if the first speed was right. This works for every ship, and is the only use of the columns under <em>nur nach gemessener Fahrt</em> (only after measuring the speed).</li>
+      <li>Warships below 22 beats are slower than the row for 22, with few exceptions. Above 45 the warships' table can't be used, as the game's sound soon stops changing.</li>
+      <li>Armed trawlers, auxiliary cruisers and some other auxiliaries sound like merchants: use the merchants' table for them.</li>
+    </ul>
+    <p><strong class="hl">In GWX-KC:</strong> the propellers beat evenly, with no strong and weak beats, and too fast to count each one. With the volume knob turned right, every fourth beat is heavier: that is the one to count.</p>
+    <ul>
+      <li><strong>All ships:</strong> count <strong>every fourth</strong> beat for <strong>30</strong> seconds: &ldquo;one two three ONE, one two three TWO&rdquo;. Start the clock on a beat, and say the number on the fourth one after it. Better still, count for 60 seconds and halve.</li>
+      <li><strong>Merchant unknown:</strong> read <em>meist</em> (most often), with the range for 9 ships in 10 beside it. Both rest on the speeds in the campaign of GWX-KC 2.7. There, <em>meist</em> is usually within 1 knot, and 9 times in 10 within 3. That is hardly better than always saying 8 knots: the count helps most once you have measured a speed. Below 15 it can't be used, and at 30 the ship may also be faster.</li>
+      <li><strong>Warships:</strong> read the column of the kind of ship, as in OAE. Old battleships read like frigates, fast battleships like escort destroyers. Fleet carriers, escort carriers and heavy cruisers differ too much: measure their speed first.</li>
+      <li><strong>How far off for warships</strong>, by calculation over the enemy ships in GWX-KC 2.7, from 4 knots to top speed: frigates are 9 times in 10 within 1 knot, escort and old destroyers within 1.5, battleships within 2. Most corvettes, new destroyers and light cruisers fit their column, but single classes, such as Bathurst, Kingfisher and Tribal, are 10 to 20 knots off.</li>
+      <li><strong>Speed measured once:</strong> as in OAE, find it in the row of your count and read on in that column, or between two columns.</li>
+      <li>Below 18 a warship is slower than the row for 18. Above 38 its table can't be used.</li>
+    </ul>
+    <p>Some sound mods have another propeller sound, so there is no chart there. Untick <strong class="hl">Show the propeller beat chart</strong> if you don't want it. How the figures are worked out, with pictures: <a href="https://blinkingape.github.io/APE-Patch-Extensions/oae/">OAE</a> and <a href="https://blinkingape.github.io/APE-Patch-Extensions/kc/">GWX-KC</a>.</p>
+    <p><strong class="hl">Real High Tones (OAE and GWX-KC):</strong> the game's propellers hold almost nothing above 3 kHz. Turn the volume knob at the hydrophone <strong>right</strong>, and they get the high tones of real ships, in time with the same beat. Turn it <strong>left</strong> for the game's own sound, where it stands whenever you come to the station. The knob is only this switch now: both sides are equally loud, and GWX-KC's volume steps are gone. In OAE, turn it with Shift + mouse wheel. GWX-KC has no key for it: the volume is the left one of the two knobs (<em>Ambient Volume</em>). Click its right side, or its left side to turn it back. We compared the sound with a hydrophone training record of the US Navy from the 1940s.</p>
     <p><strong class="hl">Safe to enable and disable:</strong> during patrols or otherwise.</p>
 
     <h1 class="section">No Contact Prompt</h1>
@@ -308,7 +336,8 @@
     <h1 class="section">Special Thanks</h1>
     <p><strong class="hl">Stoss (M. Hamacher on YouTube)</strong> shaped depth stress more than anyone else, generously giving his time to correcting my misconceptions. This module wouldn't have happened without his knowledge and insight, big thanks! He also consulted for Torpedo Faults - double thanks! And then again, for Real Hydrophones - what a champ!</p>
     <p><strong class="hl">WonteR</strong> had the original idea for Torpedo Faults and set out its scope.</p>
-    <p><strong class="hl">Guilherme Machado</strong> made <em>Uboot Hydrophones</em>. The idea of Real Hydrophones and several of its figures and formulas come from that mod.</p>
+    <p><strong class="hl">Guilherme Machado</strong> made <em>Uboot Hydrophones</em>. The idea of Real Hydrophones and several of its figures and formulas come from that mod, including data for the propeller beat chart.</p>
+    <p><strong class="hl">Ocean Networks Canada</strong> recorded the ships whose high tones you hear in Real High Tones (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, by way of the data set <a href="https://zenodo.org/records/23773305">VTUAD</a> by Yuan, Wang and Li). Changed by us: only the high tones are kept, and they follow the game's propeller beat.</p>
     <p><strong class="hl">h.sie and Stiebler</strong> wrote the patches that APE builds on. <strong class="hl">Rik007</strong> made the <em>Night Surface Attack Project</em>, whose layer and waves Real Hydrophones uses where it is installed.</p>
     <p><strong class="hl">Toyota</strong> suggested the diesel message in your own language.</p>
     <p>Sources for Torpedo Faults: R&ouml;ssler, <em>Die Torpedos der deutschen U-Boote</em>, and Wright, <em>Wolves Without Teeth</em>.</p>
@@ -347,6 +376,7 @@
           <li><strong>Depth Stress</strong>: APE now switches Stiebler's Silent Running Fix off by itself, and on again when you take Depth Stress out, if APE had switched it off</li>
         </ul>
       </li>
+      <li>v1.18 &mdash; <strong>Real Hydrophones</strong>: a pull-down chart at the hydrophone, to read a ship's speed from its propeller beats, and <strong>Real High Tones</strong> on the volume knob (both OAE and GWX-KC)</li>
     </ul>
 
   </div>
